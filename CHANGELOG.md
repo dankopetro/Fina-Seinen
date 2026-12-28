@@ -10,6 +10,12 @@ A partir de las versiones `v3.5.x`, en la página de **Releases** encontrarás d
 
 ---
 
+## [v0.1.17] - 2026-12-28 (Voz femenina neutra compatible)
+
+- Voz por defecto en español: **es_MX-claude-high** (femenina neutra). Las voces medium nuevas de Piper (`ald-medium`, `sharvard-medium`) crashean con el Piper empaquetado (`"aɪ" is not a single codepoint`, verificado en el laboratorio); se retiran de la prioridad y de la descarga por defecto. En el laboratorio, modo persistente: 1ª frase 2,11 s / siguientes ~0,7 s.
+
+---
+
 ## [v0.1.16] - 2026-12-28 (Fix RNNoise empaquetado)
 
 - RNNoise: buscar también en `../binaries/librnnoise/` (layout `.deb`/AppImage, junto a `_up_/`). Verificado en la laptop laboratorio: la librería empaquetada carga y el streamer procesa audio.

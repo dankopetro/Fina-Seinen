@@ -531,15 +531,18 @@ def send_ui_command(name, payload):
 
 
 PIPER_MODELS = {
+    # Voz femenina neutra por defecto. OJO: es_MX-ald-medium/low (formatos
+    # nuevos) crashean con el Piper empaquetado ("aɪ" not a single codepoint,
+    # verificado en danko); claude-high es compatible y rápida (RTF ~0.26).
     "es": {
-        "onnx": "https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_MX/ald/medium/es_MX-ald-medium.onnx",
-        "json": "https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_MX/ald/medium/es_MX-ald-medium.onnx.json",
-        "name": "es_MX-ald-medium.onnx"
+        "onnx": "https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_MX/claude/high/es_MX-claude-high.onnx",
+        "json": "https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_MX/claude/high/es_MX-claude-high.onnx.json",
+        "name": "es_MX-claude-high.onnx"
     },
     "es_low": {
-        "onnx": "https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_MX/ald/low/es_MX-ald-low.onnx",
-        "json": "https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_MX/ald/low/es_MX-ald-low.onnx.json",
-        "name": "es_MX-ald-low.onnx"
+        "onnx": "https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_MX/claude/high/es_MX-claude-high.onnx",
+        "json": "https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_MX/claude/high/es_MX-claude-high.onnx.json",
+        "name": "es_MX-claude-high.onnx"
     },
     "en": {
         "onnx": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/amy/low/en_US-amy-low.onnx",
@@ -774,7 +777,9 @@ def _voice_engine_worker():
                 if not model_path:
                     # 1. Prioridad: carpeta personal del usuario
                     user_models_dir = os.path.join(CONFIG_DIR, "voice_models")
-                    for fname in ["es_MX-ald-medium.onnx", "en_US-amy-low.onnx", "es_AR-daniela-high.onnx", "es_MX-claude-high.onnx", "es_MX-laura-high.onnx", "miro_es-ES.onnx"]:
+                    # claude-high primero: femenina neutra y compatible con el Piper
+                    # empaquetado. NUNCA ald-medium/sharvard: crashean este Piper.
+                    for fname in ["es_MX-claude-high.onnx", "es_AR-daniela-high.onnx", "en_US-amy-low.onnx", "es_MX-laura-high.onnx", "miro_es-ES.onnx"]:
                         candidate = os.path.join(user_models_dir, fname)
                         if os.path.exists(candidate):
                             model_path = candidate
