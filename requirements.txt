@@ -8,6 +8,8 @@ numpy                   # Audio y vectores TF-IDF
 vosk                    # STT offline (modelo small por defecto)
 sounddevice             # Captura de micrófono
 rapidfuzz               # Rerank difuso opcional del clasificador (fallback sin él)
+piper-tts               # TTS OHF piper1-gpl (sucesor mantenido de rhasspy/piper):
+                        # soporta las voces actuales (ald-medium sin crash de fonemas)
 
 # --- Backend API ---
 fastapi                 # Backend REST :18000

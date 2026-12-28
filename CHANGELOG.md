@@ -10,6 +10,13 @@ A partir de las versiones `v3.5.x`, en la página de **Releases** encontrarás d
 
 ---
 
+## [v0.1.18] - 2026-12-28 (Piper actualizado a piper1-gpl)
+
+- **TTS actualizado**: el runtime Piper pasa a `piper-tts` (OHF piper1-gpl, sucesor mantenido del Piper original en pausa desde 2023). El worker persistente usa `python -m piper` si el módulo está instalado, con fallback al binario empaquetado.
+- **Voz femenina neutra por defecto**: `es_MX-ald-medium` vuelve como descarga por defecto (compatible con piper1-gpl; crasheaba con el binario 2023). `claude-high` queda primera en prioridad de archivos existentes por compatibilidad universal.
+
+---
+
 ## [v0.1.17] - 2026-12-28 (Voz femenina neutra compatible)
 
 - Voz por defecto en español: **es_MX-claude-high** (femenina neutra). Las voces medium nuevas de Piper (`ald-medium`, `sharvard-medium`) crashean con el Piper empaquetado (`"aɪ" is not a single codepoint`, verificado en el laboratorio); se retiran de la prioridad y de la descarga por defecto. En el laboratorio, modo persistente: 1ª frase 2,11 s / siguientes ~0,7 s.

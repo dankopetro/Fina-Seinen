@@ -531,18 +531,18 @@ def send_ui_command(name, payload):
 
 
 PIPER_MODELS = {
-    # Voz femenina neutra por defecto. OJO: es_MX-ald-medium/low (formatos
-    # nuevos) crashean con el Piper empaquetado ("aɪ" not a single codepoint,
-    # verificado en danko); claude-high es compatible y rápida (RTF ~0.26).
+    # Voz femenina neutra (medium). OJO: requiere piper1-gpl (piper-tts en
+    # requirements); con el binario rhasspy 2023 crashea ("aɪ" not a single
+    # codepoint, verificado en danko). Claude-high queda como compatible universal.
     "es": {
-        "onnx": "https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_MX/claude/high/es_MX-claude-high.onnx",
-        "json": "https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_MX/claude/high/es_MX-claude-high.onnx.json",
-        "name": "es_MX-claude-high.onnx"
+        "onnx": "https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_MX/ald/medium/es_MX-ald-medium.onnx",
+        "json": "https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_MX/ald/medium/es_MX-ald-medium.onnx.json",
+        "name": "es_MX-ald-medium.onnx"
     },
     "es_low": {
-        "onnx": "https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_MX/claude/high/es_MX-claude-high.onnx",
-        "json": "https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_MX/claude/high/es_MX-claude-high.onnx.json",
-        "name": "es_MX-claude-high.onnx"
+        "onnx": "https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_MX/ald/low/es_MX-ald-low.onnx",
+        "json": "https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_MX/ald/low/es_MX-ald-low.onnx.json",
+        "name": "es_MX-ald-low.onnx"
     },
     "en": {
         "onnx": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/amy/low/en_US-amy-low.onnx",
@@ -652,6 +652,17 @@ def _piper_stop_persistent():
         _piper_proc_model = None
 
 
+def _piper_cmd_prefix():
+    """Prefijo de comando Piper: módulo piper1-gpl si está instalado, o el binario bundled."""
+    try:
+        import importlib.util
+        if importlib.util.find_spec("piper"):
+            return [sys.executable, "-m", "piper"], True
+    except Exception:
+        pass
+    return None, False
+
+
 def _piper_synthesize_persistent(text, piper_path, model_path, piper_libs_dir, espeak_data, dest_filepath, timeout=60):
     """Sintetiza con el proceso Piper ya cargado; False si hay que caer al oneshot."""
     global _piper_proc, _piper_proc_model
@@ -662,10 +673,16 @@ def _piper_synthesize_persistent(text, piper_path, model_path, piper_libs_dir, e
             env = dict(os.environ)
             env["LD_LIBRARY_PATH"] = piper_libs_dir + ":" + env.get("LD_LIBRARY_PATH", "")
             env["ESPEAK_DATA_PATH"] = espeak_data
-            args = [piper_path, "--model", model_path, "--output_dir", _piper_out_dir,
-                    "--length_scale", "1.3", "-q"]
-            if espeak_data and os.path.exists(espeak_data):
-                args += ["--espeak-data", espeak_data]
+            mod_cmd, is_module = _piper_cmd_prefix()
+            if is_module:
+                # piper1-gpl: la CLI no acepta --espeak-data/-q como el binario viejo
+                args = mod_cmd + ["--model", model_path, "--output-dir", _piper_out_dir,
+                                  "--length-scale", "1.3"]
+            else:
+                args = [piper_path, "--model", model_path, "--output_dir", _piper_out_dir,
+                        "--length_scale", "1.3", "-q"]
+                if espeak_data and os.path.exists(espeak_data):
+                    args += ["--espeak-data", espeak_data]
             _piper_proc = subprocess.Popen(args, stdin=subprocess.PIPE,
                                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
             _piper_proc_model = model_path
@@ -779,7 +796,7 @@ def _voice_engine_worker():
                     user_models_dir = os.path.join(CONFIG_DIR, "voice_models")
                     # claude-high primero: femenina neutra y compatible con el Piper
                     # empaquetado. NUNCA ald-medium/sharvard: crashean este Piper.
-                    for fname in ["es_MX-claude-high.onnx", "es_AR-daniela-high.onnx", "en_US-amy-low.onnx", "es_MX-laura-high.onnx", "miro_es-ES.onnx"]:
+                    for fname in ["es_MX-claude-high.onnx", "es_MX-ald-medium.onnx", "es_AR-daniela-high.onnx", "en_US-amy-low.onnx", "es_MX-laura-high.onnx", "miro_es-ES.onnx"]:
                         candidate = os.path.join(user_models_dir, fname)
                         if os.path.exists(candidate):
                             model_path = candidate
@@ -840,21 +857,32 @@ def _voice_engine_worker():
                     clean_text, piper_path, model_path, piper_libs_dir, espeak_data, filepath)
                 piper_stderr = ""
                 if not gen_success:
-                    espeak_flag = f'--espeak-data "{espeak_data}"' if os.path.exists(espeak_data) else ""
-                    gen_cmd = (
-                        f'echo {safe_text} | '
-                        f'LD_LIBRARY_PATH="{piper_libs_dir}:$LD_LIBRARY_PATH" '
-                        f'ESPEAK_DATA_PATH="{espeak_data}" '
-                        f'{piper_path} --model "{model_path}" {espeak_flag} --length_scale 1.3 --output_file "{filepath}"'
-                    )
-                    try:
-                        result = subprocess.run(gen_cmd, shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=60)
-                        piper_stderr = result.stderr.decode("utf-8", errors="ignore").strip()
-                        gen_success = True
-                    except subprocess.TimeoutExpired:
-                        logger.error("TTS Timeout: Piper tardó demasiado en generar el audio (>60s).")
-                    except Exception as e:
-                        logger.error(f"TTS Error ejecutando Piper: {e}")
+                    _mod_cmd, _is_module = _piper_cmd_prefix()
+                    if _is_module:
+                        try:
+                            subprocess.run(_mod_cmd + ["--model", model_path, "--length-scale", "1.3",
+                                                       "--output-file", filepath],
+                                           input=(clean_text + "\n").encode("utf-8"),
+                                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=60, check=True)
+                            gen_success = True
+                        except Exception as e:
+                            logger.error(f"TTS Error (piper módulo): {e}")
+                    else:
+                        espeak_flag = f'--espeak-data "{espeak_data}"' if os.path.exists(espeak_data) else ""
+                        gen_cmd = (
+                            f'echo {safe_text} | '
+                            f'LD_LIBRARY_PATH="{piper_libs_dir}:$LD_LIBRARY_PATH" '
+                            f'ESPEAK_DATA_PATH="{espeak_data}" '
+                            f'{piper_path} --model "{model_path}" {espeak_flag} --length_scale 1.3 --output_file "{filepath}"'
+                        )
+                        try:
+                            result = subprocess.run(gen_cmd, shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=60)
+                            piper_stderr = result.stderr.decode("utf-8", errors="ignore").strip()
+                            gen_success = True
+                        except subprocess.TimeoutExpired:
+                            logger.error("TTS Timeout: Piper tardó demasiado en generar el audio (>60s).")
+                        except Exception as e:
+                            logger.error(f"TTS Error ejecutando Piper: {e}")
 
                 if piper_stderr:
                     logger.debug(f"Piper stderr: {piper_stderr[:500]}")
