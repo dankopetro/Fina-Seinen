@@ -1,88 +1,183 @@
+"""Clasificador de intenciones liviano para Fina Seinen.
+
+Reemplaza a sentence-transformers + torch (objetivo: cero PyTorch en el
+runtime base) por TF-IDF disperso en Python puro + rerank opcional con
+rapidfuzz si está disponible. API compatible hacia atrás:
+``detect_intent(text, confidence_threshold=0.55) -> (intent, confidence)``.
+"""
 import logging
 import json
+import math
 import os
-import gc
+import re
+import unicodedata
+from collections import Counter, defaultdict
+
 import utils
 
-os.environ["HF_HUB_DISABLE_PROGRESS_BARS"] = "1"
-os.environ["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1"
-
-# Usar el logger del sistema (ya configurado en utils si se importa desde main)
 logger = logging.getLogger("IntentClassifier")
-logging.getLogger('sentence_transformers').setLevel(logging.WARNING)
-logging.getLogger('transformers').setLevel(logging.WARNING)
 
-# Global variables for lazy loading
+# Compatibilidad con código que esperaba ``embedder`` (antes: SentenceTransformer).
 embedder = None
 phrase_embeddings = None
 intent_labels = []
+intent_phrases = []
+
+_idf = {}
+_phrase_vectors = []
+_postings = defaultdict(list)
+_ready = False
+
+
+def _normalize(text: str) -> str:
+    text = (text or "").lower().strip()
+    text = "".join(
+        ch for ch in unicodedata.normalize("NFKD", text) if not unicodedata.combining(ch)
+    )
+    return text
+
+
+def _features(text: str):
+    """Unigramas + bigramas de palabras y n-gramas de caracteres (3-5)."""
+    words = re.findall(r"[^\W_]+", text, flags=re.UNICODE)
+    feats = []
+    feats.extend(words)
+    feats.extend(f"{a} {b}" for a, b in zip(words, words[1:]))
+    for w in words:
+        padded = f" {w} "
+        for n in (3, 4, 5):
+            for i in range(len(padded) - n + 1):
+                feats.append(padded[i:i + n])
+    # Sin palabras (p. ej. CJK sin espacios): n-gramas sobre todo el texto.
+    if not words and text:
+        compact = re.sub(r"\s+", "", text)
+        for n in (2, 3):
+            for i in range(len(compact) - n + 1):
+                feats.append(compact[i:i + n])
+    return feats
+
+
+def _vectorize(text: str):
+    counts = Counter(_features(_normalize(text)))
+    vec = {}
+    norm = 0.0
+    for tok, cnt in counts.items():
+        idf = _idf.get(tok)
+        if idf is None:
+            continue
+        weight = (1.0 + math.log(cnt)) * idf
+        vec[tok] = weight
+        norm += weight * weight
+    if norm <= 0:
+        return {}
+    norm = math.sqrt(norm)
+    return {tok: w / norm for tok, w in vec.items()}
+
+
+def is_model_ready() -> bool:
+    return _ready
+
 
 def _initialize_model():
-    """Initialize the model and embeddings only when needed"""
-    global embedder, phrase_embeddings, intent_labels
-    
-    if embedder is not None:
+    """Construye el índice TF-IDF desde intents-<lang>.json (+ custom)."""
+    global embedder, phrase_embeddings, intent_labels, intent_phrases
+    global _idf, _phrase_vectors, _postings, _ready
+
+    if _ready:
         return
 
-    import torch
-    from sentence_transformers import SentenceTransformer, util
-    
     lang = utils.get_sys_lang()
-    logger.info(f"⏳ Initializing intent classifier ({lang}) model...")
-    
-    # Load intents based on language
-    intents_file = f'intents-{lang}.json'
-    INTENTS_PATH = os.path.join(os.path.dirname(__file__), intents_file)
-    
-    if not os.path.exists(INTENTS_PATH):
-        logger.warning(f"⚠️ {intents_file} not found, falling back to intents-es.json")
-        INTENTS_PATH = os.path.join(os.path.dirname(__file__), 'intents-es.json')
+    logger.info(f"⏳ Inicializando clasificador TF-IDF ({lang})...")
 
-    with open(INTENTS_PATH, 'r') as f:
+    intents_file = f"intents-{lang}.json"
+    intents_path = os.path.join(os.path.dirname(__file__), intents_file)
+    if not os.path.exists(intents_path):
+        logger.warning(f"⚠️ {intents_file} no encontrado, usando intents-es.json")
+        intents_path = os.path.join(os.path.dirname(__file__), "intents-es.json")
+
+    with open(intents_path, "r", encoding="utf-8") as f:
         intents = json.load(f)
 
-    # 4. Mezclar con custom_intents si existen (~/.config/Fina/custom_intents.json)
     try:
         from utils import CUSTOM_INTENTS_PATH
         if os.path.exists(CUSTOM_INTENTS_PATH):
-            with open(CUSTOM_INTENTS_PATH, 'r') as f:
+            with open(CUSTOM_INTENTS_PATH, "r", encoding="utf-8") as f:
                 custom_intents = json.load(f)
                 for intent, phrases in custom_intents.items():
                     if intent in intents:
                         intents[intent].extend(phrases)
                     else:
                         intents[intent] = phrases
-            logger.info(f"✨ Custom intents merged from {CUSTOM_INTENTS_PATH}")
+            logger.info(f"✨ Custom intents mezclados desde {CUSTOM_INTENTS_PATH}")
     except Exception as e:
-        logger.warning(f"⚠️ Error loading custom intents: {e}")
+        logger.warning(f"⚠️ Error cargando custom intents: {e}")
 
-    embedder = SentenceTransformer('paraphrase-multilingual-MiniLM-L12-v2', device='cpu')
-    embedder.show_progress_bar = False # Desactivar barras en el cargado si aplica
-
-    # Flatten intents into phrases and labels
     intent_phrases = []
     intent_labels = []
-
     for intent, phrases in intents.items():
         for phrase in phrases:
             intent_phrases.append(phrase.lower().strip())
             intent_labels.append(intent)
 
-    # Precompute embeddings
-    phrase_embeddings = embedder.encode(intent_phrases, convert_to_tensor=True, show_progress_bar=False)
-    
-    # Liberar memoria de strings temporales
-    del intent_phrases
-    gc.collect()
-    
-    logger.info(f"✅ Intent classifier initialized ({len(intent_labels)} phrases)")
+    # IDF sobre el corpus de frases.
+    df = Counter()
+    tokenized = []
+    for phrase in intent_phrases:
+        feats = set(_features(_normalize(phrase)))
+        tokenized.append(feats)
+        df.update(feats)
+    total = max(1, len(intent_phrases))
+    _idf = {tok: math.log((total + 1) / (count + 1)) + 1.0 for tok, count in df.items()}
+
+    _phrase_vectors = []
+    _postings = defaultdict(list)
+    for idx, phrase in enumerate(intent_phrases):
+        vec = _vectorize(phrase)
+        _phrase_vectors.append(vec)
+        for tok in vec:
+            _postings[tok].append(idx)
+
+    embedder = "tfidf"
+    phrase_embeddings = _phrase_vectors
+    _ready = True
+    logger.info(f"✅ Clasificador TF-IDF listo ({len(intent_labels)} frases, {len(_idf)} términos)")
+
+
+def _tfidf_scores(text: str):
+    query = _vectorize(text)
+    if not query:
+        return []
+    scores = defaultdict(float)
+    for tok, qw in query.items():
+        for idx in _postings.get(tok, ()):  # solo candidatas con solape
+            scores[idx] += qw * _phrase_vectors[idx].get(tok, 0.0)
+    ranked = sorted(scores.items(), key=lambda kv: kv[1], reverse=True)
+    return ranked[:20]
+
+
+def _best_match(text: str):
+    ranked = _tfidf_scores(text)
+    if not ranked:
+        return None, 0.0
+    try:
+        from rapidfuzz import fuzz
+        best_idx, best_score = ranked[0]
+        for idx, cos in ranked:
+            combined = 0.75 * cos + 0.25 * (fuzz.token_set_ratio(text, intent_phrases[idx]) / 100.0)
+            if combined > best_score:
+                best_idx, best_score = idx, combined
+        return intent_labels[best_idx], float(best_score)
+    except Exception:
+        idx, score = ranked[0]
+        return intent_labels[idx], float(score)
+
 
 def detect_intent(text, confidence_threshold=0.55):
-    """Returns (intent, confidence) using semantic similarity"""
+    """Returns (intent, confidence) usando TF-IDF (+ reglas deterministas)."""
     _initialize_model()
-    
-    text = text.lower().strip()
-    
+
+    text = (text or "").lower().strip()
+
     # Regla específica: agradecimiento -> respuesta directa inmediata.
     # Sin esto, "gracias" caía por embeddings a increase_volume (0.91) y
     # Fina subía el volumen en vez de decir "De nada" (traído de Fina Ergen).
@@ -111,19 +206,19 @@ def detect_intent(text, confidence_threshold=0.55):
     if any(w in text for w in news_words):
         tv_words = ["tele", "tv", "televisión", "television", "télé", "fernseher", "テレビ", "电视"]
         watch_words = ["ver", "watch", "regarder", "sehen", "見る", "看"]
-        
+
         if any(w in text for w in tv_words) or any(w in text for w in watch_words):
             return "tv_set_channel", 0.99
         else:
             return "news", 0.99
-            
+
     # Regla específica: Aire Acondicionado vs TV (Antena de Aire)
     ac_words = ["aire", "air", "clim", "klima", "エアコン", "空调"]
     if any(w in text for w in ac_words):
         tv_trigger = ["tele", "tv", "ver", "antena", "entrada", "entrée", "input", "テレビ", "电视"]
         if any(w in text for w in tv_trigger):
             return "tv_set_input", 0.95
-        
+
         ac_trigger = ["grados", "degrees", "temp", "frío", "calor", "turbo", "cold", "heat", "温度", "冷", "热"]
         if any(w in text for w in ac_trigger):
             return "ac_control", 0.95
@@ -134,7 +229,6 @@ def detect_intent(text, confidence_threshold=0.55):
         return "start_timer", 1.0
 
     # Regla específica: Aprendizaje de modismos (Idioms)
-    # Frase esperada: "Fina, aprendé que [X] es [Y]" o "learn that [X] means [Y]"
     learn_words = ["aprendé que", "aprende que", "learn that", "apprends que", "aprenda que", "lerne dass", "学んで", "学习说"]
     if any(p in text for p in learn_words):
         return "learn_idiom", 1.0
@@ -144,17 +238,8 @@ def detect_intent(text, confidence_threshold=0.55):
     if any(p in text for p in sleep_trigger):
         return "sleep", 0.99
 
-    from sentence_transformers import util
-    query_embedding = embedder.encode(text, convert_to_tensor=True, show_progress_bar=False)
-    cosine_scores = util.pytorch_cos_sim(query_embedding, phrase_embeddings)[0]
-
-    top_score, top_idx = float(cosine_scores.max()), int(cosine_scores.argmax())
-    
-    # Limpieza rápida
-    del query_embedding
-    
-    if top_score >= confidence_threshold:
-        return intent_labels[top_idx], top_score
-    else:
-        logger.warning(f"Unrecognized or ambiguous command: '{text}' (score={top_score:.2f})")
-        return None, top_score
+    intent, top_score = _best_match(text)
+    if intent is not None and top_score >= confidence_threshold:
+        return intent, top_score
+    logger.warning(f"Unrecognized or ambiguous command: '{text}' (score={top_score:.2f})")
+    return None, top_score

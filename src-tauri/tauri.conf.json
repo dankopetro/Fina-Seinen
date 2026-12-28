@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Fina Seinen",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "identifier": "com.dankopetro.fina-seinen",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -75,6 +75,7 @@
       "../fina_api.py",
       "../utils.py",
       "../intent_classifier.py",
+      "../hardware_profiler.py",
       "../plugin_manager.py",
       "../fina_plugin_integration.py",
       "../intents-*.json",

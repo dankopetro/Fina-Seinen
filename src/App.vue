@@ -56,6 +56,21 @@ const projectRoot = ref("");
 const configDir = ref("");
 const cachedClimaPath = ref("");
 
+// --- PERFIL DE HARDWARE (adaptación automática para equipos modestos) ---
+const hwProfile = ref(null);
+const lowPower = computed(() =>
+    ["tier_0_minimal", "tier_1_eco"].includes(hwProfile.value?.tier) || hwProfile.value?.recommended_ui_blur === false
+);
+const syncHardwareProfile = async () => {
+    try {
+        const res = await fetch("http://127.0.0.1:18000/api/hardware");
+        if (!res.ok) return;
+        const data = await res.json();
+        hwProfile.value = data;
+        console.log("🖥️ Perfil de hardware:", data?.tier, "fps:", data?.recommended_ui_fps, "partículas:", data?.recommended_ui_particles);
+    } catch (e) { /* backend aún no listo: se reintenta en el próximo arranque */ }
+};
+
 const syncSystemInfo = async () => {
     if (!isTauri) return;
     try {
@@ -203,7 +218,7 @@ const activeTvRoom = ref('Living');
 const roomList = ['Dormitorio', 'Living', 'Comedor', 'Cocina', 'Cobertizo', 'Deco'];
 const activeBioTab = ref('huella');
 const activeCameraView = ref('grid');
-const version = "Fina Seinen v0.1.13 (28/12/2026)";
+const version = "Fina Seinen v0.1.14 (28/12/2026)";
 const buildDate = "Vie 13 Mar 2026 13:30";
 
 const showOptInModal = ref(false);
@@ -2397,6 +2412,7 @@ onMounted(() => {
     const initApp = async () => {
         // Cargar información base del sistema
         await syncSystemInfo();
+        syncHardwareProfile();
         
         // Cargar clima y programar sincronización cada 15 min (alineado al minuto 0)
         updateWeather();
@@ -2901,7 +2917,8 @@ const selectFolder = async (settingKey) => {
 </script>
 
 <template>
-    <div class="flex h-screen w-screen overflow-hidden bg-[#010409] font-sans text-slate-100 selection:bg-cyan-500/20">
+    <div class="flex h-screen w-screen overflow-hidden bg-[#010409] font-sans text-slate-100 selection:bg-cyan-500/20"
+        :class="{ 'low-power': lowPower }">
         <!-- SIDEBAR -->
         <aside
             class="relative z-20 flex flex-col border-r border-white/5 bg-slate-900/50 backdrop-blur-2xl transition-all duration-300 py-6 shrink-0"
@@ -3034,7 +3051,9 @@ const selectFolder = async (settingKey) => {
 
                 <!-- NUEVO AVATAR: Fina Avatar Component -->
                 <div class="relative flex items-center justify-center scale-110">
-                    <FinaAvatar :status="finaState.status" :intensity="finaState.intensity" />
+                    <FinaAvatar :status="finaState.status" :intensity="finaState.intensity"
+                        :particle-count="hwProfile?.recommended_ui_particles || 300"
+                        :target-fps="hwProfile?.recommended_ui_fps || 60" />
 
                     <!-- TIMER OVERLAY GLOBAL -->
                     <div v-if="timerState.active"
@@ -6049,5 +6068,13 @@ const selectFolder = async (settingKey) => {
 .custom-scrollbar {
     scrollbar-width: thin;
     scrollbar-color: rgba(99, 102, 241, 0.3) transparent;
+}
+
+/* Equipos modestos (tier_0/tier_1): apagar backdrop-blur (caro en iGPU X11) */
+.low-power *,
+.low-power *::before,
+.low-power *::after {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
 }
 </style>

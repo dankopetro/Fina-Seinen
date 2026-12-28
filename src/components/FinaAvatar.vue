@@ -3,24 +3,31 @@ import { ref, onMounted, onUnmounted } from 'vue';
 
 const props = defineProps({
   status: { type: String, default: 'idle' },
-  intensity: { type: Number, default: 0.0 }
+  intensity: { type: Number, default: 0.0 },
+  // Perfil de hardware (backend): en equipos modestos se reduce la carga.
+  particleCount: { type: Number, default: 300 },
+  targetFps: { type: Number, default: 60 }
 });
 
 const canvasRef = ref(null);
 let animationId = null;
 
 // --- CONFIGURACIÓN VISUAL 3D (TOROIDE CON RAYOS) ---
-const PARTICLE_COUNT = 300;
+const MAX_PARTICLES = 300;
 const RAY_COUNT = 40; // Naves/Rayos que cruzan
 const R_MAJOR = 85;
 const R_MINOR_BASE = 18;
+
+// En equipos modestos bajar partículas (el perfil llega por props tras montar)
+let particleBudget = MAX_PARTICLES;
+const particlesPrebuilt = [];
 
 const particles = [];
 const rays = [];
 
 // Partículas de estructura (puntos estáticos/rotativos)
-for (let i = 0; i < PARTICLE_COUNT; i++) {
-  particles.push({
+for (let i = 0; i < MAX_PARTICLES; i++) {
+  particlesPrebuilt.push({
     u: Math.random() * Math.PI * 2,
     v: Math.random() * Math.PI * 2,
     speedU: (Math.random() * 0.005) + 0.002,
@@ -29,6 +36,7 @@ for (let i = 0; i < PARTICLE_COUNT; i++) {
     brightness: 40 + Math.random() * 40
   });
 }
+particlesPrebuilt.forEach(p => particles.push({ ...p }));
 
 // Rayos de energía (Naves rápidas)
 for (let i = 0; i < RAY_COUNT; i++) {
@@ -43,9 +51,21 @@ for (let i = 0; i < RAY_COUNT; i++) {
   });
 }
 
+let lastFrameTime = 0;
+
 const draw = () => {
   const canvas = canvasRef.value;
   if (!canvas) return;
+
+  // Limitar FPS según el perfil de hardware (equipos modestos: 15-20 FPS)
+  const fpsLimit = Math.max(10, props.targetFps || 60);
+  const nowMs = performance.now();
+  particleBudget = Math.min(MAX_PARTICLES, Math.max(0, props.particleCount || MAX_PARTICLES));
+  if (nowMs - lastFrameTime < 1000 / fpsLimit) {
+    animationId = requestAnimationFrame(draw);
+    return;
+  }
+  lastFrameTime = nowMs;
   const ctx = canvas.getContext('2d');
 
   if (canvas.width !== canvas.clientWidth || canvas.height !== canvas.clientHeight) {
@@ -76,8 +96,8 @@ const draw = () => {
 
   const renderList = [];
 
-  // 1. PROCESAR ESTRUCTURA (Puntos suaves)
-  particles.forEach(p => {
+  // 1. PROCESAR ESTRUCTURA (Puntos suaves) — solo el presupuesto del perfil
+  particles.slice(0, particleBudget).forEach(p => {
     const speedMult = isSpeaking ? 1.5 : 0.8;
     p.u += p.speedU * speedMult;
     p.v += p.speedV * speedMult;
@@ -128,15 +148,17 @@ const draw = () => {
     if (item.type === 'dot') {
       const glowSize = (isSpeaking ? 5 : 3) * item.scale;
 
-      // Glow muy sutil
-      const grad = ctx.createRadialGradient(item.x, item.y, 0, item.x, item.y, glowSize);
-      grad.addColorStop(0, `hsla(${item.hue}, 100%, 70%, ${item.alpha})`);
-      grad.addColorStop(1, `hsla(${item.hue}, 100%, 50%, 0)`);
+      // Glow: con gradiente radial solo en equipos con presupuesto alto
+      if (particleBudget >= 150) {
+        const grad = ctx.createRadialGradient(item.x, item.y, 0, item.x, item.y, glowSize);
+        grad.addColorStop(0, `hsla(${item.hue}, 100%, 70%, ${item.alpha})`);
+        grad.addColorStop(1, `hsla(${item.hue}, 100%, 50%, 0)`);
 
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(item.x, item.y, glowSize, 0, Math.PI * 2);
-      ctx.fill();
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(item.x, item.y, glowSize, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
       // Punto central
       ctx.fillStyle = `hsla(${item.hue}, 100%, 90%, ${item.alpha})`;

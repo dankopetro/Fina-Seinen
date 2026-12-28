@@ -381,6 +381,15 @@ async def get_user_data():
         print(f"❌ Error cargando user_data: {e}", flush=True)
         return {"notes": [], "reminders": []}
 
+@app.get("/api/hardware")
+async def get_hardware_profile():
+    """Perfil de hardware detectado (tier + recomendaciones UI/IA) para la UI."""
+    try:
+        from hardware_profiler import get_profile
+        return get_profile()
+    except Exception as e:
+        return {"tier": "unknown", "error": str(e)}
+
 @app.get("/api/i18n")
 async def get_i18n():
     from utils import I18N_DATA
@@ -445,7 +454,7 @@ async def get_system_info():
         "python_path": sys.executable,
         "project_root": PROJECT_ROOT,
         "config_dir": CONFIG_DIR,
-        "version": "0.1.13"
+        "version": "0.1.14"
     }
 
 @app.post("/api/system/export")

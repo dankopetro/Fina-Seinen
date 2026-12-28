@@ -10,6 +10,17 @@ A partir de las versiones `v3.5.x`, en la página de **Releases** encontrarás d
 
 ---
 
+## [v0.1.14] - 2026-12-28 (Fluidez en equipos modestos: sin PyTorch)
+
+### ⚡ Rendimiento / hardware adaptativo
+- **Clasificador de intenciones sin torch**: TF-IDF disperso en Python puro (+ rerank opcional con `rapidfuzz`), misma API `detect_intent()`. Inicializa en ~0,1 s y sin descargas de modelos.
+- **`hardware_profiler` cableado**: se detecta al arrancar, se expone en `GET /api/hardware` y la UI se adapta al tier (FPS/partículas del avatar, `backdrop-blur` desactivado en tier_0/tier_1).
+- **Voice ID gateado por perfil**: en tier_0/tier_1 no se carga resemblyzer/torch (alcanza huella/PAM) y no se captura audio extra en `listen()`.
+- **Piper según tier**: voz `low` en tier_0_minimal.
+- **`requirements.txt` adelgazado** (solo núcleo usado) y sidecar `brain-seinen` sin instalaciones pesadas de torch/resemblyzer en el primer arranque.
+
+---
+
 ## [v0.1.13] - 2026-12-28 (Porte desde Fina Ergen + IA Groq en la UI)
 
 ### 🧠 Cerebro (porte Fina Ergen → Seinen, liviano)

@@ -536,6 +536,11 @@ PIPER_MODELS = {
         "json": "https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_MX/ald/medium/es_MX-ald-medium.onnx.json",
         "name": "es_MX-ald-medium.onnx"
     },
+    "es_low": {
+        "onnx": "https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_MX/ald/low/es_MX-ald-low.onnx",
+        "json": "https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_MX/ald/low/es_MX-ald-low.onnx.json",
+        "name": "es_MX-ald-low.onnx"
+    },
     "en": {
         "onnx": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/amy/low/en_US-amy-low.onnx",
         "json": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/amy/low/en_US-amy-low.onnx.json",
@@ -567,8 +572,17 @@ def _download_piper_model_if_missing(language=None):
     """Descarga un modelo de voz pequeño según el idioma detectado/elegido."""
     import requests
     if not language: language = get_sys_lang()
-    
-    model_info = PIPER_MODELS.get(language, PIPER_MODELS["en"])
+
+    # Perfil de hardware: en tier_0_minimal usar voz Piper low (menos CPU/RAM).
+    _model_key = language
+    try:
+        from hardware_profiler import get_profile as _get_hw
+        if language == "es" and _get_hw().get("tier") == "tier_0_minimal":
+            _model_key = "es_low"
+    except Exception:
+        pass
+
+    model_info = PIPER_MODELS.get(_model_key, PIPER_MODELS.get(language, PIPER_MODELS["en"]))
     onnx_url = model_info["onnx"]
     json_url = model_info["json"]
     model_name = model_info["name"]

@@ -1,76 +1,45 @@
-# === NÚCLEO IA & PROCESAMIENTO DE LENGUAJE ===
-torch>=2.0.0            # Motor de Tensores (Base para Transformers/Vosk/Resemblyzer)
-sentence-transformers   # Clasificación de Intentos (Embeddings semánticos)
-transformers            # Modelos HuggingFace
-scikit-learn            # Algoritmos de ML (SVM/KNN para intents)
-numpy                   # Cálculo numérico
-vosk                    # Reconocimiento de Voz Offline (STT)
-openai-whisper          # Reconocimiento de Voz Avanzado (STT alternativo)
+# === Fina Seinen — núcleo liviano (cero PyTorch en el instalador base) ===
+# Objetivo: que el .deb/AppImage arranque y funcione en equipos modestos
+# (i3-3227U / 8 GB RAM) sin descargar gigabytes en el primer arranque.
+# Runtime de IA/voz: ONNX/Piper (binario) + Vosk + TF-IDF en Python puro.
+
+# --- Núcleo de voz e intenciones ---
+numpy                   # Audio y vectores TF-IDF
+vosk                    # STT offline (modelo small por defecto)
+sounddevice             # Captura de micrófono
+rapidfuzz               # Rerank difuso opcional del clasificador (fallback sin él)
+
+# --- Backend API ---
+fastapi                 # Backend REST :18000
+uvicorn
+pydantic
+python-multipart        # UploadFile (instalación de plugins por ZIP)
+PyYAML                  # Plugins
+
+# --- Sistema y red ---
+psutil                  # CPU/RAM/batería/procesos
+requests
+aiohttp                 # IA en la nube (Groq) y descargas de modelos
+
+# --- Utilidades usadas por utils.py ---
 deep-translator         # Traducción automática
+wikipedia               # Resumen wiki por voz
+pyjokes                 # Chistes
+pypdf                   # Lectura de PDFs
+markdown2               # Conversión MD -> HTML
 
-# === BIOMETRÍA & AUTENTICACIÓN ===
-resemblyzer             # Biometría de Voz (Voice Authentication)
-face-recognition        # Reconocimiento Facial (Opcional, requiere dlib)
-# dlib                  # Requisito de face-recognition (Compilación lenta, instalar manual si falla)
+# === Opcionales (no se instalan por defecto; activar solo si se usan) ===
+# torch                   # SOLO para Voice ID legacy (resemblyzer) en tier_2/+
+# sentence-transformers   # Reemplazado por TF-IDF (intent_classifier.py)
+# transformers
+# resemblyzer             # Voice ID legacy; en tier bajo se omite (huella/PAM)
+# openai-whisper          # STT alternativo pesado; el base es Vosk
+# elevenlabs              # TTS premium en la nube (requiere ELEVENLABS_API_KEY)
+# openai                  # Cliente LLM alternativo (el base es Groq vía aiohttp)
+# opencv-python-headless  # Plugins de biometría facial (plugins/biometria)
+# androidtvremote2        # Control remoto Android TV vía plugin
+# pychromecast            # Chromecast vía plugin
+# msmart-ng               # Aire acondicionado Midea/Surrey vía plugin IoT
 
-# === AUDIO (GRABACIÓN Y REPRODUCCIÓN) ===
-sounddevice             # Grabación de micrófono en tiempo real
-soundfile               # Lectura/Escritura de archivos WAV
-pydub                   # Manipulación de audio (mp3, wav, efectos)
-gTTS                    # Google Text-to-Speech (TTS Cloud)
-pyttsx3                 # TTS Offline básico
-elevenlabs              # TTS Premium (Voz de Fina de alta calidad)
-
-# === IOT & DOMÓTICA MÓDULOS DE TERCEROS ===
-# Nota: La domótica ahora es modular. Los requerimientos de Tuya, TV, Clima, etc.
-# se encuentran dentro de sus respectivas carpetas en plugins/*/requirements.txt
-msmart-ng               # Control de Aire Acondicionado (Midea/Surrey)
-androidtvremote2        # Protocolo de Control Remoto de Google (Android TV v2)
-
-# === HERRAMIENTAS DEL SISTEMA & UTILIDADES ===
-psutil                  # Monitor del sistema (CPU, RAM, Procesos)
-pyautogui               # Control de Mouse/Teclado (Automatización)
-keyboard                # Hooks de teclado global
-screen-brightness-control # Control de brillo de pantalla
-python-dotenv           # Manejo de variables de entorno (.env)
-python-vlc              # Reproductor multimedia (VLC bindings)
-pyxdg                   # Estándares XDG (rutas de config en Linux)
-PyYAML                  # Parsing de archivos YAML (Plugins)
-pydantic                # Validación de datos (Modelos de IA y configuración)
-
-# === BÚSQUEDA & INFORMACIÓN WEB ===
-google                  # Búsqueda en Google
-googlesearch-python     # Alternativa de búsqueda
-duckduckgo-search       # Búsqueda privada
-wikipedia-api           # Consultas a Wikipedia
-newsapi-python          # Noticias
-geocoder                # Geolocalización IP
-speedtest-cli           # Test de velocidad de internet
-requests                # Peticiones HTTP
-aiohttp                 # Peticiones asíncronas
-beautifulsoup4          # Scraping Web
-openai                  # Cliente universal para LLMs (GitHub Models/OpenAI)
-
-# === INTERFACES & EXTRAS ===
-pyjokes                 # Chistes para Fina
-colorama                # Colores en terminal
-markdown                # Renderizado de respuestas MD
-pillow                  # Procesamiento de imágenes
-pymupdf                 # Lectura de PDFs (manuales)
-pypdf                   # Manipulación ligera de PDFs
-weasyprint              # Generación de PDFs y documentación a partir de HTML
-click                   # Interfaces de línea de comandos
-fastapi                 # Backend API (Fina Server)
-uvicorn                 # Servidor ASGI para FastAPI
-
-# === DESCARGAS & MULTIMEDIA AVANZADA ===
-yt-dlp                  # Descarga de Video/Audio universal (Instagram, YouTube, etc.)
-markdown2               # Conversión MD a HTML mejorada
-
-# === DEPENDENCIAS DEL SISTEMA (BINARIOS) ===
-# Fina requiere estos binarios instalados vía apt/pacman/dnf:
-# - ffmpeg              # Captura de webcam y conversión de audio
-# - mpv                 # Reproductor de sonidos ambientales (streams)
-# - redshift            # Control de modo noche (temperatura de color)
-# - powerprofilesctl    # Control de perfiles de energía (ahorro de batería)
-# - v4l-utils           # Utilidades para cámara (opcional)
+# === Binarios del sistema (vía apt/paq del .deb, ver tauri.conf.json) ===
+# - ffmpeg, libportaudio2, alsa-utils, adb, nmap, zenity, xclip/wl-clipboard

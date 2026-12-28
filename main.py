@@ -155,7 +155,7 @@ config, CONFIG_FOUND = load_config()
 
 # --- DIAGNÓSTICO INICIAL ---
 import getpass
-print(f"🧠 Cerebro de Fina Iniciado... (V0.1.13 ({time.strftime('%d/%m/%Y %H:%M')}))", flush=True)
+print(f"🧠 Cerebro de Fina Iniciado... (V0.1.14 ({time.strftime('%d/%m/%Y %H:%M')}))", flush=True)
 print(f"👤 Corriendo como: {getpass.getuser()}", flush=True)
 if os.getuid() == 0:
     print("⚠️  [ADVERTENCIA] Fina está siendo ejecutada como ROOT.", flush=True)
@@ -297,7 +297,7 @@ async def resolve_contact_proactive(query, contacts, voice_model, model_for_list
     return None, None
 
 # --- Metadata del Sistema ---
-FINA_VERSION = "Fina Seinen v0.1.13"
+FINA_VERSION = "Fina Seinen v0.1.14"
 FINA_AUTHOR = "Dankopetro"
 FINA_CREATED = "el 04 de Marzo de 2026 a las 12:15"
 
@@ -538,10 +538,20 @@ async def main():
                     time.sleep(30) # LITE: Reducido para ahorrar CPU (antes 10)
             threading.Thread(target=system_stats_worker, daemon=True).start()
 
-            # Inicializar biometría
+            # Inicializar biometría SOLO si el perfil de hardware lo recomienda
+            # (tier_0/tier_1: Voice ID por resemblyzer+torch pesa demasiado en
+            # equipos modestos; se usa huella/contraseña. Ver hardware_profiler).
             try:
-                voice_auth = VoiceAuthenticator()
-                print("✅ Biometría cargada.")
+                from hardware_profiler import get_profile as _get_hw_profile
+                _hw = _get_hw_profile()
+                print(f"🖥️ Perfil de hardware: {_hw.get('tier')} "
+                      f"(voice_id={_hw.get('recommended_voice_id')}, "
+                      f"tts={_hw.get('recommended_tts')}, ui_fps={_hw.get('recommended_ui_fps')})")
+                if _hw.get("recommended_voice_id"):
+                    voice_auth = VoiceAuthenticator()
+                    print("✅ Biometría de voz cargada.")
+                else:
+                    print("ℹ️ Voice ID omitido por perfil de hardware (equipo modesto): huella/contraseña alcanzan.")
             except Exception as e:
                 print(f"⚠️ Biometría falló (saltando): {e}")
                 
@@ -837,8 +847,9 @@ async def main():
                 _used_queued = True
                 queued_command = None
             else:
-                # Listen WITH audio capture for verification
-                listen_result = listen(model, language=sys_lang, timeout=20, return_audio=True)
+                # Capturar audio solo si hay Voice ID activo (ahorra memoria);
+                # sin biometría de voz, basta el texto reconocido.
+                listen_result = listen(model, language=sys_lang, timeout=20, return_audio=voice_auth is not None)
                 
                 if not listen_result or listen_result[0] is None:
                     # Si no hay comando (timeout), volvemos al estado idle (Azul Profundo)

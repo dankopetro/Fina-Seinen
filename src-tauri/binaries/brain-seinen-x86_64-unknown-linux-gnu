@@ -1,5 +1,5 @@
 #!/bin/bash
-# Brain Sidecar - Fina Seinen v0.1.12
+# Brain Sidecar - Fina Seinen v0.1.14
 # GESTIÓN UNIVERSAL DE ENTORNO Y PROCESOS [EDICIÓN RECONSTRUCCIÓN FINAL]
 
 # 1. Rutas Base y Logging
@@ -113,7 +113,7 @@ PYTHON_BIN="$USER_VENV/bin/python3"
 NEEDS_INSTALL=0
 if [ ! -d "$USER_VENV" ] || [ ! -f "$PYTHON_BIN" ]; then
     NEEDS_INSTALL=1
-elif ! "$PYTHON_BIN" -c "import fastapi, uvicorn, requests, pydantic, resemblyzer" >/dev/null 2>&1; then
+elif ! "$PYTHON_BIN" -c "import fastapi, uvicorn, requests, pydantic, vosk, sounddevice, numpy" >/dev/null 2>&1; then
     NEEDS_INSTALL=1
 fi
 
@@ -160,7 +160,7 @@ if [ -f "$PYTHON_BIN" ]; then
     if [ "$NEEDS_INSTALL" -eq 1 ]; then
         # Instalación con Barra de Progreso si zenity existe
         if command -v zenity >/dev/null 2>&1 && [ ! -f "$HOME/.config/Fina/.installed" ] && [ "$NEEDS_INSTALL" -eq 1 ]; then
-            echo "📦 Instalando componentes pesados (Torch, Resemblyzer)..."
+            echo "📦 Instalando componentes livianos (núcleo Seinen)..."
             (
                 echo "$MSG_STEP_1"; echo "10"
                 "$PYTHON_BIN" -m pip install --upgrade pip >/dev/null 2>&1
@@ -169,7 +169,7 @@ if [ -f "$PYTHON_BIN" ]; then
                 "$PYTHON_BIN" -m pip install fastapi uvicorn requests psutil numpy sounddevice soundfile >/dev/null 2>&1
                 
                 echo "$MSG_STEP_3"; echo "60"
-                "$PYTHON_BIN" -m pip install resemblyzer torch --extra-index-url https://download.pytorch.org/whl/cpu >/dev/null 2>&1
+                # Sin torch/resemblyzer: el núcleo base es liviano (TF-IDF + Vosk + Piper)
                 
                 echo "$MSG_STEP_4"; echo "70"
                 "$PYTHON_BIN" -m pip install -r "$SEINEN_ROOT/requirements.txt" >/dev/null 2>&1 &
