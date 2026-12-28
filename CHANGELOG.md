@@ -10,6 +10,12 @@ A partir de las versiones `v3.5.x`, en la página de **Releases** encontrarás d
 
 ---
 
+## [v0.1.16] - 2026-12-28 (Fix RNNoise empaquetado)
+
+- RNNoise: buscar también en `../binaries/librnnoise/` (layout `.deb`/AppImage, junto a `_up_/`). Verificado en la laptop laboratorio: la librería empaquetada carga y el streamer procesa audio.
+
+---
+
 ## [v0.1.15] - 2026-12-28 (Recordatorios, calendario real, correo robusto, Piper persistente)
 
 ### 📅 Agenda y recordatorios (porte liviano desde Fina Ergen)

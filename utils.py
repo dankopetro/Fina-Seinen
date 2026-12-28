@@ -1113,6 +1113,9 @@ def _load_rnnoise():
         os.environ.get("FINA_RNNOISE_LIB", ""),
         os.path.expanduser("~/.local/lib/librnnoise.so"),
         os.path.join(SEINEN_ROOT, "binaries", "librnnoise", "librnnoise.so"),
+        # Layout empaquetado (.deb/AppImage): los binarios viven junto a _up_/
+        os.path.join(os.path.dirname(SEINEN_ROOT), "binaries", "librnnoise", "librnnoise.so"),
+        os.path.join(SEINEN_ROOT, "..", "binaries", "librnnoise", "librnnoise.so"),
         "/usr/lib/librnnoise.so",
         "/usr/local/lib/librnnoise.so",
         "librnnoise.so",
