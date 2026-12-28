@@ -83,6 +83,29 @@ def detect_intent(text, confidence_threshold=0.55):
     
     text = text.lower().strip()
     
+    # Regla específica: agradecimiento -> respuesta directa inmediata.
+    # Sin esto, "gracias" caía por embeddings a increase_volume (0.91) y
+    # Fina subía el volumen en vez de decir "De nada" (traído de Fina Ergen).
+    _thanks = {
+        "gracias", "muchas gracias", "gracias fina", "gracias por todo",
+        "te agradezco", "mil gracias", "thank you", "thanks", "thank you so much",
+        "many thanks", "merci", "merci beaucoup", "danke", "vielen dank",
+        "ありがとう", "ありがとうございます", "ありがとうフィーナ",
+        "谢谢", "谢谢你", "非常感谢", "obrigado", "obrigada", "muito obrigado",
+    }
+    if text.strip(" .!?¿¡") in _thanks:
+        return "thanks", 0.99
+
+    # Regla específica: afirmación/negación de una palabra.
+    # Guardia anti-sueño: un fragmento suelto "no" (Vosk suele cortar así el
+    # final de una frase) no debe clasificar como sleep y dormir a Fina sola
+    # en plena conversación (traído de Fina Ergen).
+    _clean = text.strip(" .!?¿¡")
+    if _clean in {"si", "sí", "ok", "dale", "bueno", "ajá", "claro", "perfecto", "exacto"}:
+        return "yes", 0.95
+    if _clean in {"no", "nop", "nope", "nada"}:
+        return "negative", 0.95
+
     # Regla específica: "noticias" vs noticias de internet
     news_words = ["noticia", "news", "nouvelles", "nachrichten", "ニュース", "新闻"]
     if any(w in text for w in news_words):

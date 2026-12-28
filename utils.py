@@ -346,9 +346,9 @@ def update_ui_state(status, process=None, intensity=0.0, extra_payload=None):
 
     except: pass
 
-def i18n(key, fallback=""):
+def i18n(key, fallback="", lang=None):
     # Prioridad 1: Traducciones estándar (vía I18N_DATA)
-    lang = get_sys_lang() # Implementado arriba
+    lang = lang or get_sys_lang() # Implementado arriba
     if lang not in I18N_DATA:
         lang = "en"
     
@@ -996,6 +996,129 @@ def load_vosk_model(language=None):
             vosk_error_reported = True
         raise  # Re-lanzar para que main() lo capture amigablemente
 
+# --- RNNoise interno de Fina (supresión de ruido solo para su escucha) ---
+# Procesa el audio capturado por listen(): 16k -> 48k -> RNNoise -> 16k -> Vosk.
+# No toca el sistema de audio ni otros programas (la guitarra va por el nodo
+# crudo como siempre). Toggle: ajustes RNNOISE_DENOISE (default activado si
+# la librería está disponible; sin librería, escucha cruda como siempre).
+_RNNOISE_LIB = None
+_RNNOISE_TRIED = False
+_RNNOISE_STREAMER = None
+
+
+def _load_rnnoise():
+    global _RNNOISE_LIB, _RNNOISE_TRIED
+    if _RNNOISE_TRIED:
+        return _RNNOISE_LIB
+    _RNNOISE_TRIED = True
+    try:
+        _off = get_unified_config("RNNOISE_DENOISE", True)
+        if _off in (False, "false", "False", "0", 0, "no", "No"):
+            logger.info("🔇 RNNoise desactivado por ajustes (RNNOISE_DENOISE)")
+            return None
+    except Exception:
+        pass
+    import ctypes
+
+    cands = [
+        os.environ.get("FINA_RNNOISE_LIB", ""),
+        os.path.expanduser("~/.local/lib/librnnoise.so"),
+        os.path.join(SEINEN_ROOT, "binaries", "librnnoise", "librnnoise.so"),
+        "/usr/lib/librnnoise.so",
+        "/usr/local/lib/librnnoise.so",
+        "librnnoise.so",
+    ]
+    for cand in cands:
+        if not cand:
+            continue
+        try:
+            lib = ctypes.CDLL(cand)
+            lib.rnnoise_create.argtypes = [ctypes.c_void_p]
+            lib.rnnoise_create.restype = ctypes.c_void_p
+            lib.rnnoise_destroy.argtypes = [ctypes.c_void_p]
+            lib.rnnoise_destroy.restype = None
+            lib.rnnoise_process_frame.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_float), ctypes.POINTER(ctypes.c_float)]
+            lib.rnnoise_process_frame.restype = ctypes.c_float
+            lib.rnnoise_get_frame_size.argtypes = []
+            lib.rnnoise_get_frame_size.restype = ctypes.c_int
+            _RNNOISE_LIB = lib
+            logger.info(f"🔇 RNNoise activo para la escucha ({cand})")
+            return lib
+        except Exception:
+            continue
+    logger.warning("🔇 RNNoise no disponible (sin librería): escucha cruda")
+    return None
+
+
+class _RnnoiseStreamer:
+    """16k int16 -> RNNoise (48k) -> 16k int16, en streaming con buffers."""
+
+    def __init__(self, lib):
+        import ctypes
+
+        self._lib = lib
+        self._ct = ctypes
+        self._frame = int(lib.rnnoise_get_frame_size() or 480)
+        self._st = lib.rnnoise_create(None)
+        self._inbuf = None
+        self._outbuf = None
+        self._prev = None
+
+    def feed(self, x16):
+        import numpy as np
+
+        if x16 is None or len(x16) == 0:
+            return np.empty(0, dtype=np.int16)
+        x = x16.astype(np.float32) / 32768.0
+        seq = x if self._prev is None else np.concatenate(([self._prev], x))
+        self._prev = float(x[-1])
+        if len(seq) < 2:
+            return np.empty(0, dtype=np.int16)
+        a, b = seq[:-1], seq[1:]
+        tri = np.empty((len(a), 3), dtype=np.float32)
+        tri[:, 0] = a
+        tri[:, 1] = a + (b - a) / 3.0
+        tri[:, 2] = a + 2.0 * (b - a) / 3.0
+        up = np.concatenate((tri.reshape(-1), [b[-1]]))
+        self._inbuf = up if self._inbuf is None else np.concatenate((self._inbuf, up))
+        outs = []
+        while self._inbuf is not None and len(self._inbuf) >= self._frame:
+            fin = np.ascontiguousarray(self._inbuf[: self._frame], dtype=np.float32)
+            fout = np.empty(self._frame, dtype=np.float32)
+            self._lib.rnnoise_process_frame(
+                self._st,
+                fout.ctypes.data_as(self._ct.POINTER(self._ct.c_float)),
+                fin.ctypes.data_as(self._ct.POINTER(self._ct.c_float)),
+            )
+            outs.append(fout)
+            self._inbuf = self._inbuf[self._frame:]
+        if not outs:
+            return np.empty(0, dtype=np.int16)
+        y48 = np.concatenate(outs)
+        self._outbuf = y48 if self._outbuf is None else np.concatenate((self._outbuf, y48))
+        n3 = (len(self._outbuf) // 3) * 3
+        if n3 <= 0:
+            return np.empty(0, dtype=np.int16)
+        down = self._outbuf[:n3].reshape(-1, 3).mean(axis=1)
+        self._outbuf = self._outbuf[n3:]
+        return np.clip(down * 32767.0, -32768, 32767).astype(np.int16)
+
+
+def _get_rnnoise_streamer():
+    global _RNNOISE_STREAMER
+    if _RNNOISE_STREAMER is not None:
+        return _RNNOISE_STREAMER
+    lib = _load_rnnoise()
+    if lib is None:
+        return None
+    try:
+        _RNNOISE_STREAMER = _RnnoiseStreamer(lib)
+    except Exception as e:
+        logger.warning(f"🔇 RNNoise: no se pudo crear el streamer ({e}); escucha cruda")
+        return None
+    return _RNNOISE_STREAMER
+
+
 def listen(model="tiny", language="es", timeout=None, return_audio=False):
     try:
         load_vosk_model(language)
@@ -1016,12 +1139,22 @@ def listen(model="tiny", language="es", timeout=None, return_audio=False):
     update_ui_state("listening")
     q = queue.Queue()
     audio_buffer = []
-    
-    def cb(indata, f, t, s): 
-        q.put(bytes(indata))
+
+    _denoiser = _get_rnnoise_streamer()
+
+    def cb(indata, f, t, s):
+        data = bytes(indata)
+        if _denoiser is not None:
+            try:
+                import numpy as _np
+
+                data = _denoiser.feed(_np.frombuffer(indata, dtype='int16')).tobytes()
+            except Exception:
+                data = bytes(indata)
+        q.put(data)
         if return_audio:
-            # Convertir buffer raw a numpy array int16 antes de guardar
-            audio_buffer.append(np.frombuffer(indata, dtype='int16').copy())
+            # Convertir buffer (procesado) a numpy array int16 antes de guardar
+            audio_buffer.append(np.frombuffer(data, dtype='int16').copy())
     
     try:
         with sd.RawInputStream(samplerate=16000, blocksize=4000, dtype='int16', channels=1, callback=cb):
@@ -1062,18 +1195,30 @@ def trim_response(t, m=300):
 
 def clean_input(t): return t.strip().lower() if t else ""
 
-def sleep_now(model, detect_intent_func=None):
+def sleep_now(model, detect_intent_func=None, answer_consumer=None):
     speak(get_idiom("sleep"), model)
     update_ui_state("sleeping")
     while True:
         # Escuchamos usando el idioma base detectado
         audio = listen(language=get_sys_lang())
         if audio and isinstance(audio, str):
+            intent = None
+            conf = 0.0
             if detect_intent_func:
                 intent, conf = detect_intent_func(audio)
-                if intent == "wake_up":
-                    speak(get_idiom("welcome"), model)
-                    return
+            # Respuesta a la pregunta de cierre del panel del timbre: sin
+            # decir "Fina" primero. El consumidor resuelve sí/no (y habla);
+            # el eco de la propia pregunta no resuelve y se sigue durmiendo.
+            if answer_consumer and answer_consumer(audio, intent):
+                return
+            # Si detecta un comando real (no wake_up), salir del sleep para
+            # entrar al conversation loop y atenderlo (estilo Alexa, de Fina Ergen).
+            if intent not in (None, "wake_up"):
+                speak(get_idiom("welcome"), model)
+                return
+            if intent == "wake_up" or "fina" in audio.lower():
+                speak(get_idiom("welcome"), model)
+                return
             
             # Fallback por palabra clave si falla el clasificador o no se provee
             if "fina" in audio.lower():
@@ -1744,12 +1889,23 @@ def ensure_tv_is_on(m):
 # --- AI & TOOLS ---
 async def get_mistral_response(prompt):
     import aiohttp
-    github_token = get_unified_config("GITHUB_TOKEN")
-    if not github_token: return "No tengo token de GitHub configurado para la IA."
-    url = "https://models.inference.ai.azure.com/chat/completions"
-    headers = {"Authorization": f"Bearer {github_token}", "Content-Type": "application/json"}
+    # GitHub Models fue retirado el 30/07/2026 (traído de Fina Ergen).
+    # Proveedor actual: Groq (API compatible con OpenAI) usando GROQ_API_KEY
+    # de los ajustes (apis); modelo configurable con GROQ_MODEL.
+    # Es IA en la nube: no consume CPU/RAM local, ideal para equipos modestos.
+    groq_key = get_unified_config("GROQ_API_KEY")
+    if not groq_key:
+        return i18n("msg_ai_key_missing", "No tengo clave de IA configurada (GROQ_API_KEY).")
+    url = "https://api.groq.com/openai/v1/chat/completions"
+    model = get_unified_config("GROQ_MODEL") or "openai/gpt-oss-120b"
+    headers = {
+        "Authorization": f"Bearer {groq_key}",
+        "Content-Type": "application/json",
+        # User-Agent propio: Cloudflare de Groq bloquea clientes sin UA (error 1010).
+        "User-Agent": "FinaSeinen/3.6.0",
+    }
     payload = {
-        "model": "Codestral-2501",
+        "model": model,
         "messages": [
             {"role": "system", "content": "Eres Fina. Responde en español."},
             {"role": "user", "content": prompt}
@@ -1763,7 +1919,7 @@ async def get_mistral_response(prompt):
                 return d["choices"][0]["message"]["content"].strip()
     except Exception as e:
         logger.error(f"Error IA: {e}")
-        return "Error conectando con la IA."
+        return i18n("msg_ai_connect_error", "Error conectando con la IA.")
 
 async def handle_unknown_request(c, m): 
     return await get_mistral_response(c)

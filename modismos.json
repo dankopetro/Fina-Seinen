@@ -51,6 +51,12 @@
       "Ya fue por hoy, nos vemos en la próxima.",
       "Si me necesitás, silbame.",
       "Cerrando el quiosco. ¡Chau!"
+    ],
+    "thanks": [
+      "De nada, capo.",
+      "De nada, che.",
+      "No hay de qué, fiera.",
+      "Un placer, capo."
     ]
   },
   "es_UY": {
@@ -77,6 +83,10 @@
       "Listo el pollo por hoy. ¡Chau!",
       "Me desconecto, cuidate bo.",
       "¡Chau! Quedo atenta si me precisás."
+    ],
+    "thanks": [
+      "De nada, bo.",
+      "No hay de qué, gurí."
     ]
   },
   "es_PY": {
@@ -363,6 +373,10 @@
       "Mañana le seguimos, ¡pórtate bien!",
       "Me desconecto un rato, ¡buena suerte!",
       "¡Ya nos vemos! Qué descanses."
+    ],
+    "thanks": [
+      "De nada, amigo.",
+      "No hay de qué, compa."
     ]
   },
   "es_CO": {
@@ -493,6 +507,10 @@
       "Me piro, hablamos luego.",
       "¡Chao! Pásalo bien.",
       "Venga, a disfrutar del descanso."
+    ],
+    "thanks": [
+      "De nada, hombre.",
+      "No hay de qué."
     ]
   },
   "fr_FR": {
@@ -519,6 +537,11 @@
       "Je vais au dodo, salut !",
       "À la revoyure !",
       "Allez, salut !"
+    ],
+    "thanks": [
+      "De rien.",
+      "Avec plaisir.",
+      "C'est normal, je t'en prie."
     ]
   },
   "fr_CA": {
@@ -545,6 +568,10 @@
       "Bonne soirée ! On se reparle.",
       "Bye bye ! À demain.",
       "Je m'en vais dormir, salut !"
+    ],
+    "thanks": [
+      "De rien.",
+      "Avec plaisir, mon ami."
     ]
   },
   "de_DE": {
@@ -571,6 +598,11 @@
       "Hau rein! Bis dann.",
       "Bis morgen!",
       "Gute Nacht und bis später."
+    ],
+    "thanks": [
+      "Gern geschehen.",
+      "Keine Ursache.",
+      "Sehr gern."
     ]
   },
   "ja_JP": {
@@ -597,6 +629,11 @@
       "お疲れ様でした！また次回ね。",
       "じゃあ、また！気を付けて。",
       "おやすみなさい。またね！"
+    ],
+    "thanks": [
+      "どういたしまして。",
+      "こちらこそありがとう。",
+      "いえいえ、どうぞ。"
     ]
   },
   "zh_CN": {
@@ -623,16 +660,37 @@
       "拜拜！下次再聊。",
       "晚安，早点休息。",
       "我有事先闪了，拜拜！"
+    ],
+    "thanks": [
+      "不客气。",
+      "这是应该的。",
+      "没关系。"
     ]
   },
   "default": {
     "es": {
-      "welcome": ["Hola, ¿en qué puedo ayudarte?", "Hola, estoy lista.", "Buen día."],
-      "sleep": ["Entendido, descanso.", "Hasta luego.", "Me pongo en espera."]
+      "welcome": [
+        "Hola, ¿en qué puedo ayudarte?",
+        "Hola, estoy lista.",
+        "Buen día."
+      ],
+      "sleep": [
+        "Entendido, descanso.",
+        "Hasta luego.",
+        "Me pongo en espera."
+      ]
     },
     "en": {
-      "welcome": ["Hello, how can I help you?", "I'm ready.", "Good day."],
-      "sleep": ["Understood, going to sleep.", "Goodbye for now.", "I'm in standby."]
+      "welcome": [
+        "Hello, how can I help you?",
+        "I'm ready.",
+        "Good day."
+      ],
+      "sleep": [
+        "Understood, going to sleep.",
+        "Goodbye for now.",
+        "I'm in standby."
+      ]
     }
   }
 }

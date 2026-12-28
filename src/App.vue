@@ -120,6 +120,8 @@ const userSettings = ref({
     apis: {
         GITHUB_TOKEN: "",
         OPENAI_API_KEY: "",
+        GROQ_API_KEY: "",
+        GROQ_MODEL: "openai/gpt-oss-120b",
         ELEVENLABS_API_KEY: "",
         FINA_VOICE_ID: "",
         WEATHER_API_KEY: "",
@@ -201,7 +203,7 @@ const activeTvRoom = ref('Living');
 const roomList = ['Dormitorio', 'Living', 'Comedor', 'Cocina', 'Cobertizo', 'Deco'];
 const activeBioTab = ref('huella');
 const activeCameraView = ref('grid');
-const version = "Fina Seinen v0.1.12 (26/11/2026)";
+const version = "Fina Seinen v0.1.13 (28/12/2026)";
 const buildDate = "Vie 13 Mar 2026 13:30";
 
 const showOptInModal = ref(false);
@@ -4216,7 +4218,7 @@ const selectFolder = async (settingKey) => {
                                                     class="p-10 bg-white/5 rounded-[40px] border border-white/10 space-y-8">
                                                     <span
                                                         class="text-[10px] font-black text-indigo-400 uppercase tracking-[0.3em] block border-b border-white/5 pb-4 italic underline decoration-indigo-500/30">{{ t('ui_intelligence_level', 'Nivel de Inteligencia') }}</span>
-                                                    <div v-for="(label, key) in { GITHUB_TOKEN: 'Mistral (GH Token)', OPENAI_API_KEY: 'OpenAI API Key', ELEVENLABS_API_KEY: 'ElevenLabs SDK', FINA_VOICE_ID: 'ElevenLabs Voice ID' }"
+                                                    <div v-for="(label, key) in { GROQ_API_KEY: 'Groq API Key (IA en la nube)', GITHUB_TOKEN: 'Mistral (GH Token)', OPENAI_API_KEY: 'OpenAI API Key', ELEVENLABS_API_KEY: 'ElevenLabs SDK', FINA_VOICE_ID: 'ElevenLabs Voice ID' }"
                                                         :key="key" class="space-y-2">
                                                         <label
                                                             class="text-[9px] font-black text-slate-500 uppercase tracking-widest px-2">{{ label }}</label>
@@ -4231,6 +4233,13 @@ const selectFolder = async (settingKey) => {
                                                                     class="fa-solid"
                                                                     :class="showPass[key.toLowerCase().split('_')[0]] ? 'fa-eye-slash' : 'fa-eye'"></i></button>
                                                         </div>
+                                                    </div>
+                                                    <div class="space-y-2">
+                                                        <label
+                                                            class="text-[9px] font-black text-slate-500 uppercase tracking-widest px-2">Groq Model</label>
+                                                        <input type="text" v-model="userSettings.apis.GROQ_MODEL"
+                                                            placeholder="openai/gpt-oss-120b"
+                                                            class="w-full bg-black/40 border border-white/10 rounded-2xl pl-6 pr-12 py-4 text-xs font-mono focus:border-indigo-500 outline-none transition-all" />
                                                     </div>
                                                 </div>
 

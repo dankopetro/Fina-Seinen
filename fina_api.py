@@ -297,7 +297,8 @@ def load_settings_data():
         keys_to_sync = [
             "MISTRAL_API_KEY", "OPENAI_API_KEY", "WEATHER_API_KEY", "USER_NAME",
             "HUE_BRIDGE_IP", "HUE_USERNAME", "EMAIL_USER", "EMAIL_PASSWORD",
-            "WEATHER_CITY_ID", "WEATHER_UNITS", "GITHUB_TOKEN", "GITHUB_REPO", "GITHUB_USER"
+            "WEATHER_CITY_ID", "WEATHER_UNITS", "GITHUB_TOKEN", "GITHUB_REPO", "GITHUB_USER",
+            "GROQ_API_KEY", "GROQ_MODEL"
         ]
         
         # Re-asegurar que 'apis' es un diccionario para evitar errores de linting/runtime
@@ -444,7 +445,7 @@ async def get_system_info():
         "python_path": sys.executable,
         "project_root": PROJECT_ROOT,
         "config_dir": CONFIG_DIR,
-        "version": "3.6.0"
+        "version": "0.1.13"
     }
 
 @app.post("/api/system/export")

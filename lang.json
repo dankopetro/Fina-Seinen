@@ -622,7 +622,10 @@
     "sys_greeting_morning": "Buenos Días",
     "sys_greeting_afternoon": "Buenas Tardes",
     "sys_greeting_evening": "Buenas Noches",
-    "msg_fina_hello": "Hola"
+    "msg_fina_hello": "Hola",
+    "msg_ai_key_missing": "No tengo clave de IA configurada (GROQ_API_KEY).",
+    "msg_ai_connect_error": "Error conectando con la IA.",
+    "msg_thanks_reply": "De nada."
   },
   "en": {
     "novice_alert": "HELLO! I NEED MY MODELS (SEE MANUAL)",
@@ -1244,7 +1247,10 @@
     "sys_greeting_morning": "Good Morning",
     "sys_greeting_afternoon": "Good Afternoon",
     "sys_greeting_evening": "Good Evening",
-    "msg_fina_hello": "Hello"
+    "msg_fina_hello": "Hello",
+    "msg_ai_key_missing": "I don't have an AI key configured (GROQ_API_KEY).",
+    "msg_ai_connect_error": "Error connecting with the AI.",
+    "msg_thanks_reply": "You're welcome."
   },
   "fr": {
     "novice_alert": "SALUT ! J'AI BESOIN DE MES MODÈLES (VOIR MANUEL)",
@@ -1692,7 +1698,10 @@
     "sys_greeting_morning": "Bonjour",
     "sys_greeting_afternoon": "Bon Après-midi",
     "sys_greeting_evening": "Bonsoir",
-    "msg_fina_hello": "Bonjour"
+    "msg_fina_hello": "Bonjour",
+    "msg_ai_key_missing": "Je n'ai pas de clé IA configurée (GROQ_API_KEY).",
+    "msg_ai_connect_error": "Erreur de connexion à l'IA.",
+    "msg_thanks_reply": "De rien."
   },
   "de": {
     "novice_alert": "HALLO! ICH BRAUCHE MEINE MODELLE (SIEHE HANDBUCH)",
@@ -2140,7 +2149,10 @@
     "sys_greeting_morning": "Guten Morgen",
     "sys_greeting_afternoon": "Guten Tag",
     "sys_greeting_evening": "Guten Abend",
-    "msg_fina_hello": "Hallo"
+    "msg_fina_hello": "Hallo",
+    "msg_ai_key_missing": "Ich habe keinen KI-Schlüssel konfiguriert (GROQ_API_KEY).",
+    "msg_ai_connect_error": "Fehler bei der Verbindung mit der KI.",
+    "msg_thanks_reply": "Gern geschehen."
   },
   "ja": {
     "novice_alert": "こんにちは！モデルが必要です（マニュアルを参照してください）",
@@ -2588,7 +2600,10 @@
     "sys_greeting_morning": "おはようございます",
     "sys_greeting_afternoon": "こんにちは",
     "sys_greeting_evening": "こんばんは",
-    "msg_fina_hello": "こんにちは"
+    "msg_fina_hello": "こんにちは",
+    "msg_ai_key_missing": "AI キーが設定されていません（GROQ_API_KEY）。",
+    "msg_ai_connect_error": "AI への接続中にエラーが発生しました。",
+    "msg_thanks_reply": "どういたしまして。"
   },
   "zh": {
     "novice_alert": "你好！我需要我的模型（请看手册）",
@@ -3036,7 +3051,10 @@
     "sys_greeting_morning": "早上好",
     "sys_greeting_afternoon": "下午好",
     "sys_greeting_evening": "晚上好",
-    "msg_fina_hello": "你好"
+    "msg_fina_hello": "你好",
+    "msg_ai_key_missing": "未配置 AI 密钥（GROQ_API_KEY）。",
+    "msg_ai_connect_error": "连接 AI 时出错。",
+    "msg_thanks_reply": "不客气。"
   },
   "pt": {
     "novice_alert": "¡HOLA! NECESITO MIS MODELOS (VER MANUAL)",
@@ -3651,6 +3669,9 @@
     "sys_greeting_morning": "Bom dia",
     "sys_greeting_afternoon": "Boa tarde",
     "sys_greeting_evening": "Boa noite",
-    "msg_fina_hello": "Hola"
+    "msg_fina_hello": "Hola",
+    "msg_ai_key_missing": "Não tenho chave de IA configurada (GROQ_API_KEY).",
+    "msg_ai_connect_error": "Erro ao conectar com a IA.",
+    "msg_thanks_reply": "De nada."
   }
 }

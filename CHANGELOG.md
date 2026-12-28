@@ -10,6 +10,23 @@ A partir de las versiones `v3.5.x`, en la página de **Releases** encontrarás d
 
 ---
 
+## [v0.1.13] - 2026-12-28 (Porte desde Fina Ergen + IA Groq en la UI)
+
+### 🧠 Cerebro (porte Fina Ergen → Seinen, liviano)
+- **Reglas determinísticas `thanks` y `yes`/`negative`** en el clasificador de intenciones (respuesta directa a "gracias", guardia anti-sueño ante un "no" suelto de Vosk) — costo de CPU cero.
+- **Wake + comando en un enunciado** (`_wake_content`, estilo Alexa): "Fina, ¿qué hora es?" se ejecuta al despertar sin pasar por "Esperando Comando…".
+- **`sleep_now` con `answer_consumer`** para consumir respuestas sí/no sin decir la wake word.
+- **RNNoise interno opcional** en la escucha (ctypes): supresión de ruido solo para lo que Fina escucha, con degradación elegante a escucha cruda si no hay `librnnoise.so`. Respeta equipos con pocos recursos.
+
+### 🤖 IA en la nube (sin costo local)
+- Proveedor migrado de GitHub Models/Azure (retirado, sin DNS) a **Groq** (`openai/gpt-oss-120b`, configurable `GROQ_MODEL`). Corre en la nube: no consume CPU/RAM local.
+- Campo **Groq API Key** en la UI (Configuración de Servicios & APIs → Nivel de Inteligencia), guardado en el `~/.config/Fina/settings.json` de cada máquina donde se instale. `i18n()` acepta idioma explícito.
+
+### 🌍 i18n
+- Claves `msg_ai_key_missing`, `msg_ai_connect_error`, `msg_thanks_reply` en los 7 idiomas y categoría `thanks` en los modismos regionales.
+
+---
+
 ## [v3.5.9-1] - 2026-03-12 (Edición de Fluidez y Regionalismo)
 
 ### 🌍 Regionalismo Global (I18N)

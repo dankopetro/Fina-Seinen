@@ -155,7 +155,7 @@ config, CONFIG_FOUND = load_config()
 
 # --- DIAGNÓSTICO INICIAL ---
 import getpass
-print(f"🧠 Cerebro de Fina Iniciado... (V3.6.0 ({time.strftime('%d/%m/%Y %H:%M')}))", flush=True)
+print(f"🧠 Cerebro de Fina Iniciado... (V0.1.13 ({time.strftime('%d/%m/%Y %H:%M')}))", flush=True)
 print(f"👤 Corriendo como: {getpass.getuser()}", flush=True)
 if os.getuid() == 0:
     print("⚠️  [ADVERTENCIA] Fina está siendo ejecutada como ROOT.", flush=True)
@@ -297,7 +297,7 @@ async def resolve_contact_proactive(query, contacts, voice_model, model_for_list
     return None, None
 
 # --- Metadata del Sistema ---
-FINA_VERSION = "Fina Seinen v0.1.12"
+FINA_VERSION = "Fina Seinen v0.1.13"
 FINA_AUTHOR = "Dankopetro"
 FINA_CREATED = "el 04 de Marzo de 2026 a las 12:15"
 
@@ -391,6 +391,26 @@ logger = logging.getLogger("FinaPlugins")
 logger.setLevel(logging.DEBUG)
  # Ya importado arriba
 logger.info(f"--- FINA SEINEN MAIN INICIADO ---")
+
+def _wake_content(command: str):
+    """Comando que acompaña a 'fina' en el mismo enunciado, si lo hay.
+
+    Devuelve (intent, confianza, texto_sin_fina). Solo si el enunciado
+    contiene la wake word y el resto clasifica como comando real distinto
+    de wake_up: así "Fina, ¿qué hora es?" se ejecuta directo al despertar
+    (estilo Alexa, traído de Fina Ergen) en vez de perderse tras el
+    "Esperando comando...".
+    """
+    if "fina" not in (command or ""):
+        return None, 0.0, ""
+    content = command.replace("fina", "").strip(" .,")
+    if not content:
+        return None, 0.0, content
+    ci, cc = detect_intent(content)
+    if ci != "wake_up" and cc > 0.6:
+        return ci, cc, content
+    return None, 0.0, content
+
 
 async def main():
     """Main interaction loop"""
@@ -700,6 +720,7 @@ async def main():
 
     proactive_briefing_given = False
     user_is_authenticated = False
+    queued_command = None  # Comando que acompaña a "fina" en el mismo enunciado (de Fina Ergen)
     # ----------------------------------------
 
     while True:
@@ -734,6 +755,13 @@ async def main():
                 intent, confidence = detect_intent(command)
             
             
+            # Wake + comando en un enunciado (estilo Alexa, de Fina Ergen):
+            # "Fina, ¿qué hora es?" → ejecuta directo sin "Esperando Comando..."
+            wake_ci, wake_cc, wake_text = _wake_content(command)
+            if wake_ci and wake_ci != "wake_up" and wake_cc > 0.6:
+                queued_command = wake_text
+                # Saltar "Esperando Comando...": ir directo al conversation loop
+                break
             # Verificar wake word con sensibilidad original (para que escuche de lejos)
             if intent == "wake_up" and confidence > 0.6:
                 if not user_is_authenticated:
@@ -747,6 +775,11 @@ async def main():
                     else:
                         speak(i18n("msg_auth_failed", "Autenticación fallida."), temp_voice_model)
                         continue
+                
+                # Si trae comando encolado (wake + comando), no decimos "Esperando Comando..."
+                if queued_command:
+                    update_ui_state("speaking", None)
+                    break  # conversation loop usará queued_command
                 
                 # Si ya está autenticado o acaba de autenticarse con éxito
                 wait_msg = i18n("ui_waiting_command", "Esperando Comando...")
@@ -792,21 +825,29 @@ async def main():
 
         # Main conversation loop
         consecutive_failures = 0
+        _used_queued = False
         while True:
             # Mantener el texto anterior (respuesta de Fina) mientras escuchamos
             update_ui_state("listening", None)
             
-            # Listen WITH audio capture for verification
-            listen_result = listen(model, language=sys_lang, timeout=20, return_audio=True)
-            
-            if not listen_result or listen_result[0] is None:
-                # Si no hay comando (timeout), volvemos al estado idle (Azul Profundo)
-                # update_ui_state("speaking", "Me quedo atenta")
-                speak(i18n("msg_resting_listening", "Descanso el oido pero me quedo atenta por si me necesitás. Hasta luego."), selected_voice_model)
-                update_ui_state("idle", None)
-                break # Rompemos el bucle de conversación para volver al wake_word loop
-            
-            command, audio_data = listen_result
+            # Si hay comando encolado (wake + comando), usarlo directo en el primer ciclo
+            if queued_command and not _used_queued:
+                command = queued_command
+                audio_data = None
+                _used_queued = True
+                queued_command = None
+            else:
+                # Listen WITH audio capture for verification
+                listen_result = listen(model, language=sys_lang, timeout=20, return_audio=True)
+                
+                if not listen_result or listen_result[0] is None:
+                    # Si no hay comando (timeout), volvemos al estado idle (Azul Profundo)
+                    # update_ui_state("speaking", "Me quedo atenta")
+                    speak(i18n("msg_resting_listening", "Descanso el oido pero me quedo atenta por si me necesitás. Hasta luego."), selected_voice_model)
+                    update_ui_state("idle", None)
+                    break # Rompemos el bucle de conversación para volver al wake_word loop
+                
+                command, audio_data = listen_result
             
             # LOG: Mostrar lo que Fina escuchó (FLUSH IMPORTANTE PARA TEE)
             logger.info(f"🎤 ESCUCHÉ: '{command}'")
@@ -871,6 +912,19 @@ async def main():
             else:
                 intent, confidence = detect_intent(commandFinal)
             print("Intent:", intent)
+
+            # Fragmentos sueltos sí/no: descartar en silencio (de Fina Ergen).
+            # Sin esto, un "no" cortado por Vosk podía dormir a Fina en plena
+            # conversación. La respuesta sí/no a una pregunta abierta previa
+            # se consume antes de llegar aquí, así que no se ve afectada.
+            if intent in ("yes", "negative") and len(commandFinal.split()) <= 2:
+                continue
+
+            if intent == "thanks":
+                # Vía rápida: respuesta directa con modismo regional ("De nada, capo."),
+                # sin el preámbulo de "estoy pensando" ni búsqueda (de Fina Ergen).
+                speak(utils.get_idiom("thanks", i18n("msg_thanks_reply", "De nada.")), selected_voice_model)
+                continue
 
             if intent == "exit_fina":
                 # SEGURIDAD: Solo Administrador puede apagar el sistema completo.
