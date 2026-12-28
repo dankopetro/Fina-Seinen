@@ -390,6 +390,15 @@ async def get_hardware_profile():
     except Exception as e:
         return {"tier": "unknown", "error": str(e)}
 
+@app.get("/api/agenda/day")
+async def get_agenda_day(date: str = None):
+    """Agenda del día: calendario del sistema (ICS/EDS autodetectado) + recordatorios de Fina."""
+    try:
+        return utils.get_day_agenda(date)
+    except Exception as e:
+        print(f"❌ Error agenda: {e}", flush=True)
+        return {"date": date, "items": [], "sources": [], "calendar_found": False}
+
 @app.get("/api/i18n")
 async def get_i18n():
     from utils import I18N_DATA
@@ -454,7 +463,7 @@ async def get_system_info():
         "python_path": sys.executable,
         "project_root": PROJECT_ROOT,
         "config_dir": CONFIG_DIR,
-        "version": "0.1.14"
+        "version": "0.1.15"
     }
 
 @app.post("/api/system/export")

@@ -10,6 +10,22 @@ A partir de las versiones `v3.5.x`, en la página de **Releases** encontrarás d
 
 ---
 
+## [v0.1.15] - 2026-12-28 (Recordatorios, calendario real, correo robusto, Piper persistente)
+
+### 📅 Agenda y recordatorios (porte liviano desde Fina Ergen)
+- **Scheduler activo**: hilo cada 20 s que dispara recordatorios de Fina (y los borra al sonar) y anuncia eventos del calendario.
+- **Calendario real** (`GET /api/agenda/day`): proveedores autodetectados solo-lectura — Evolution Data Server (caché/tareas), ICS locales, Orage, KOrganizer y rutas/URLs ICS configurables (`AGENDA_ICS_PATHS`/`AGENDA_ICS_URLS`).
+- **Mi Día conectado**: la UI muestra eventos reales del día (sintéticos removidos).
+
+### 🔊 Voz
+- **Piper persistente**: el modelo se carga una vez y cada frase llega por stdin (2ª frase ~0,1 s extra vs ~1,6 s de recarga por frase en i3). Fallback automático al modo por frase.
+- **RNNoise empaquetado** (`librnnoise.so` en los resources de Tauri): denoizado de escucha sin instalación manual, con degradación elegante.
+
+### ✉️ Correo robusto
+- Fallo de IMAP ya no se disfraza de «0 correos» (`None != 0`), sin pregunta «¿los leo?» cuando no hay, y lectura tal cual si la IA (Groq) no responde. Sin cuelgues al desempacar.
+
+---
+
 ## [v0.1.14] - 2026-12-28 (Fluidez en equipos modestos: sin PyTorch)
 
 ### ⚡ Rendimiento / hardware adaptativo

@@ -625,7 +625,13 @@
     "msg_fina_hello": "Hola",
     "msg_ai_key_missing": "No tengo clave de IA configurada (GROQ_API_KEY).",
     "msg_ai_connect_error": "Error conectando con la IA.",
-    "msg_thanks_reply": "De nada."
+    "msg_thanks_reply": "De nada.",
+    "msg_reminder_firing": "Recordatorio: {task}.",
+    "msg_email_ai_fallback": "La IA no está disponible ahora. Te leo el correo tal cual: de {from_}, asunto: {subject}, fecha: {date_}.",
+    "msg_unread_emails_count": "Tenés {n} correos no leídos en los últimos 7 días.",
+    "msg_email_check_failed": "No pude revisar tu bandeja de entrada. Revisá la conexión o las credenciales.",
+    "msg_email_sent": "Correo enviado a {name}.",
+    "msg_email_recipient_not_found": "No se encontró correo para {name}."
   },
   "en": {
     "novice_alert": "HELLO! I NEED MY MODELS (SEE MANUAL)",
@@ -1250,7 +1256,13 @@
     "msg_fina_hello": "Hello",
     "msg_ai_key_missing": "I don't have an AI key configured (GROQ_API_KEY).",
     "msg_ai_connect_error": "Error connecting with the AI.",
-    "msg_thanks_reply": "You're welcome."
+    "msg_thanks_reply": "You're welcome.",
+    "msg_reminder_firing": "Reminder: {task}.",
+    "msg_email_ai_fallback": "The AI is not available right now. I'll read you the email as-is: from {from_}, subject: {subject}, date: {date_}.",
+    "msg_unread_emails_count": "You have {n} unread emails in the last 7 days.",
+    "msg_email_check_failed": "I couldn't check your inbox. Check the connection or credentials.",
+    "msg_email_sent": "Email sent to {name}.",
+    "msg_email_recipient_not_found": "No email found for {name}."
   },
   "fr": {
     "novice_alert": "SALUT ! J'AI BESOIN DE MES MODÈLES (VOIR MANUEL)",
@@ -1701,7 +1713,13 @@
     "msg_fina_hello": "Bonjour",
     "msg_ai_key_missing": "Je n'ai pas de clé IA configurée (GROQ_API_KEY).",
     "msg_ai_connect_error": "Erreur de connexion à l'IA.",
-    "msg_thanks_reply": "De rien."
+    "msg_thanks_reply": "De rien.",
+    "msg_reminder_firing": "Rappel : {task}.",
+    "msg_email_ai_fallback": "L'IA n'est pas disponible pour le moment. Je vous lis le courriel tel quel : de {from_}, sujet : {subject}, date : {date_}.",
+    "msg_unread_emails_count": "Vous avez {n} e-mails non lus au cours des 7 derniers jours.",
+    "msg_email_check_failed": "Je n'ai pas pu consulter votre boîte de réception. Vérifiez la connexion ou les identifiants.",
+    "msg_email_sent": "E-mail envoyé à {name}.",
+    "msg_email_recipient_not_found": "Aucun e-mail trouvé pour {name}."
   },
   "de": {
     "novice_alert": "HALLO! ICH BRAUCHE MEINE MODELLE (SIEHE HANDBUCH)",
@@ -2152,7 +2170,13 @@
     "msg_fina_hello": "Hallo",
     "msg_ai_key_missing": "Ich habe keinen KI-Schlüssel konfiguriert (GROQ_API_KEY).",
     "msg_ai_connect_error": "Fehler bei der Verbindung mit der KI.",
-    "msg_thanks_reply": "Gern geschehen."
+    "msg_thanks_reply": "Gern geschehen.",
+    "msg_reminder_firing": "Erinnerung: {task}.",
+    "msg_email_ai_fallback": "Die KI ist gerade nicht verfügbar. Ich lese dir die E-Mail so vor: von {from_}, Betreff: {subject}, Datum: {date_}.",
+    "msg_unread_emails_count": "Sie haben {n} ungelesene E-Mails in den letzten 7 Tagen.",
+    "msg_email_check_failed": "Ich konnte Ihr Postfach nicht prüfen. Überprüfen Sie Verbindung oder Zugangsdaten.",
+    "msg_email_sent": "E-Mail an {name} gesendet.",
+    "msg_email_recipient_not_found": "Keine E-Mail für {name} gefunden."
   },
   "ja": {
     "novice_alert": "こんにちは！モデルが必要です（マニュアルを参照してください）",
@@ -2603,7 +2627,13 @@
     "msg_fina_hello": "こんにちは",
     "msg_ai_key_missing": "AI キーが設定されていません（GROQ_API_KEY）。",
     "msg_ai_connect_error": "AI への接続中にエラーが発生しました。",
-    "msg_thanks_reply": "どういたしまして。"
+    "msg_thanks_reply": "どういたしまして。",
+    "msg_reminder_firing": "リマインダー: {task}。",
+    "msg_email_ai_fallback": "AIが現在利用できません。メールをそのままお読みします：差出人 {from_}、件名: {subject}、日付: {date_}。",
+    "msg_unread_emails_count": "過去7日間に未読メールが{n}件あります。",
+    "msg_email_check_failed": "受信トレイを確認できませんでした。接続または認証情報を確認してください。",
+    "msg_email_sent": "{name} にメールを送信しました。",
+    "msg_email_recipient_not_found": "{name} のメールが見つかりませんでした。"
   },
   "zh": {
     "novice_alert": "你好！我需要我的模型（请看手册）",
@@ -3054,7 +3084,13 @@
     "msg_fina_hello": "你好",
     "msg_ai_key_missing": "未配置 AI 密钥（GROQ_API_KEY）。",
     "msg_ai_connect_error": "连接 AI 时出错。",
-    "msg_thanks_reply": "不客气。"
+    "msg_thanks_reply": "不客气。",
+    "msg_reminder_firing": "提醒: {task}。",
+    "msg_email_ai_fallback": "AI 暂时不可用。我原样为您读邮件：来自 {from_}，主题：{subject}，日期：{date_}。",
+    "msg_unread_emails_count": "过去 7 天内有 {n} 封未读邮件。",
+    "msg_email_check_failed": "无法检查收件箱。请检查连接或凭据。",
+    "msg_email_sent": "邮件已发送给 {name}。",
+    "msg_email_recipient_not_found": "找不到 {name} 的邮件地址。"
   },
   "pt": {
     "novice_alert": "¡HOLA! NECESITO MIS MODELOS (VER MANUAL)",
@@ -3672,6 +3708,12 @@
     "msg_fina_hello": "Hola",
     "msg_ai_key_missing": "Não tenho chave de IA configurada (GROQ_API_KEY).",
     "msg_ai_connect_error": "Erro ao conectar com a IA.",
-    "msg_thanks_reply": "De nada."
+    "msg_thanks_reply": "De nada.",
+    "msg_reminder_firing": "Lembrete: {task}.",
+    "msg_email_ai_fallback": "A IA não está disponível agora. Vou ler o e-mail tal como está: de {from_}, assunto: {subject}, data: {date_}.",
+    "msg_unread_emails_count": "Você tem {n} e-mails não lidos nos últimos 7 dias.",
+    "msg_email_check_failed": "Não consegui verificar sua caixa de entrada. Verifique a conexão ou as credenciais.",
+    "msg_email_sent": "E-mail enviado para {name}.",
+    "msg_email_recipient_not_found": "Nenhum e-mail encontrado para {name}."
   }
 }

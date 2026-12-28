@@ -627,6 +627,78 @@ voice_queue = queue.Queue()
 current_voice_process = None
 voice_process_lock = threading.Lock()
 
+# Piper persistente: el modelo se carga UNA vez y cada frase llega por stdin.
+# Antes: relanzar Piper por frase (~1,6 s solo en cargar la voz en un i3).
+_piper_proc = None
+_piper_proc_model = None
+_piper_out_dir = os.path.join(CONFIG_DIR, "temp_audio", "piper_persist")
+
+
+def _piper_stop_persistent():
+    global _piper_proc, _piper_proc_model
+    if _piper_proc is not None:
+        try:
+            _piper_proc.stdin.close()
+        except Exception:
+            pass
+        try:
+            _piper_proc.terminate()
+        except Exception:
+            pass
+        _piper_proc = None
+        _piper_proc_model = None
+
+
+def _piper_synthesize_persistent(text, piper_path, model_path, piper_libs_dir, espeak_data, dest_filepath, timeout=60):
+    """Sintetiza con el proceso Piper ya cargado; False si hay que caer al oneshot."""
+    global _piper_proc, _piper_proc_model
+    try:
+        if _piper_proc is None or _piper_proc.poll() is not None or _piper_proc_model != model_path:
+            _piper_stop_persistent()
+            os.makedirs(_piper_out_dir, exist_ok=True)
+            env = dict(os.environ)
+            env["LD_LIBRARY_PATH"] = piper_libs_dir + ":" + env.get("LD_LIBRARY_PATH", "")
+            env["ESPEAK_DATA_PATH"] = espeak_data
+            args = [piper_path, "--model", model_path, "--output_dir", _piper_out_dir,
+                    "--length_scale", "1.3", "-q"]
+            if espeak_data and os.path.exists(espeak_data):
+                args += ["--espeak-data", espeak_data]
+            _piper_proc = subprocess.Popen(args, stdin=subprocess.PIPE,
+                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
+            _piper_proc_model = model_path
+            logger.info("🔊 Piper persistente iniciado (modelo cargado una vez)")
+
+        before = set(os.listdir(_piper_out_dir)) if os.path.isdir(_piper_out_dir) else set()
+        _piper_proc.stdin.write((text.replace("\n", " ") + "\n").encode("utf-8"))
+        _piper_proc.stdin.flush()
+
+        deadline = time.time() + timeout
+        last_size = -1
+        while time.time() < deadline:
+            if _piper_proc.poll() is not None:
+                raise RuntimeError("piper persistente terminó inesperadamente")
+            try:
+                new_files = [f for f in os.listdir(_piper_out_dir) if f.endswith(".wav") and f not in before]
+            except Exception:
+                new_files = []
+            if new_files:
+                cand = max((os.path.join(_piper_out_dir, f) for f in new_files), key=lambda p: os.path.getmtime(p))
+                try:
+                    size = os.path.getsize(cand)
+                except OSError:
+                    size = -1
+                if size > 1000 and size == last_size:
+                    shutil.move(cand, dest_filepath)
+                    return True
+                last_size = size
+            time.sleep(0.05)
+        raise TimeoutError("piper persistente sin salida")
+    except Exception as e:
+        logger.warning(f"Piper persistente falló ({e}); usando modo por frase.")
+        _piper_stop_persistent()
+        return False
+
+
 def _voice_engine_worker():
     """Motor de voz SECUENCIAL - espera a que termine cada frase antes de la siguiente."""
     global current_voice_process
@@ -757,26 +829,28 @@ def _voice_engine_worker():
                 if not os.path.exists(piper_libs_dir):
                     piper_libs_dir = os.path.join(os.path.dirname(piper_path), "piper") if piper_path else ""
                 espeak_data = os.path.join(piper_libs_dir, "espeak-ng-data")
-                espeak_flag = f'--espeak-data "{espeak_data}"' if os.path.exists(espeak_data) else ""
-                gen_cmd = (
-                    f'echo {safe_text} | '
-                    f'LD_LIBRARY_PATH="{piper_libs_dir}:$LD_LIBRARY_PATH" '
-                    f'ESPEAK_DATA_PATH="{espeak_data}" '
-                    f'{piper_path} --model "{model_path}" {espeak_flag} --length_scale 1.3 --output_file "{filepath}"'
-                )
-                
-                # Ejecutar generación (Esto causa la latencia "invisible")
-                gen_success = False
+
+                # 1) Piper persistente (modelo cargado una vez); 2) fallback por frase
+                gen_success = _piper_synthesize_persistent(
+                    clean_text, piper_path, model_path, piper_libs_dir, espeak_data, filepath)
                 piper_stderr = ""
-                try:
-                    result = subprocess.run(gen_cmd, shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=60)
-                    piper_stderr = result.stderr.decode("utf-8", errors="ignore").strip()
-                    gen_success = True
-                except subprocess.TimeoutExpired:
-                    logger.error("TTS Timeout: Piper tardó demasiado en generar el audio (>60s).")
-                except Exception as e:
-                    logger.error(f"TTS Error ejecutando Piper: {e}")
-                
+                if not gen_success:
+                    espeak_flag = f'--espeak-data "{espeak_data}"' if os.path.exists(espeak_data) else ""
+                    gen_cmd = (
+                        f'echo {safe_text} | '
+                        f'LD_LIBRARY_PATH="{piper_libs_dir}:$LD_LIBRARY_PATH" '
+                        f'ESPEAK_DATA_PATH="{espeak_data}" '
+                        f'{piper_path} --model "{model_path}" {espeak_flag} --length_scale 1.3 --output_file "{filepath}"'
+                    )
+                    try:
+                        result = subprocess.run(gen_cmd, shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=60)
+                        piper_stderr = result.stderr.decode("utf-8", errors="ignore").strip()
+                        gen_success = True
+                    except subprocess.TimeoutExpired:
+                        logger.error("TTS Timeout: Piper tardó demasiado en generar el audio (>60s).")
+                    except Exception as e:
+                        logger.error(f"TTS Error ejecutando Piper: {e}")
+
                 if piper_stderr:
                     logger.debug(f"Piper stderr: {piper_stderr[:500]}")
                 
@@ -833,6 +907,7 @@ threading.Thread(target=_voice_engine_worker, daemon=True).start()
 def stop_voice_engine():
     """Detiene el motor de voz y mata cualquier proceso activo."""
     global current_voice_process
+    _piper_stop_persistent()
     with voice_process_lock:
         if current_voice_process:
             try:
@@ -1254,8 +1329,10 @@ def count_recent_unread_emails(i, e, p, d=7):
         count = len(nums)
         mail.logout()
         return count
-    except: 
-        return 0
+    except Exception as e:
+        # None != 0: un fallo de IMAP no es «cero correos» (de Fina Ergen).
+        logger.warning(f"Error contando correos no leídos: {e}")
+        return None
 
 def read_recent_unread_emails(i, e, p, d=7, m=5):
     try:
@@ -1264,8 +1341,9 @@ def read_recent_unread_emails(i, e, p, d=7, m=5):
         mail.select("inbox")
         _, resp = mail.search(None, f'(UNSEEN SINCE {get_date_n_days_ago(d)})')
         nums = resp[0].split()
-        if not nums: 
-            return None
+        if not nums:
+            # Tupla vacía (nunca None): el call-site no explota al desempacar.
+            return ("", "", "", [])
         import email
         import email.header
         # USAR PEEK PARA NO MARCAR COMO LEÍDO
@@ -1276,8 +1354,8 @@ def read_recent_unread_emails(i, e, p, d=7, m=5):
             subj = subj.decode()
         mail.logout()
         return (msg.get("From"), subj, msg.get("Date"), nums)
-    except: 
-        return None
+    except Exception:
+        return ("", "", "", [])
 
 def send_email(user, pwd, to, subj, body, attachment=None):
     try:
@@ -2160,7 +2238,666 @@ def text_to_number_es(text):
     return total if total > 0 else None
 
 # Placeholder real para funciones costosas o no implementadas
-def run_schedule_loop(*args, **kwargs): pass
+_AGENDA_TICK_CACHE: Dict[str, Any] = {"ts": 0.0, "date": "", "data": None}
+
+
+def _ics_unescape(v: str) -> str:
+    return v.replace("\\n", " ").replace("\\,", ",").replace("\\;", ";").replace("\\\\", "\\").strip()
+
+
+def _ics_parse_dt(value: str, params: Dict[str, str]):
+    from datetime import timezone
+
+    value = (value or "").strip()
+    try:
+        if len(value) == 8 and value.isdigit():
+            return datetime.strptime(value, "%Y%m%d"), True
+        if value.endswith("Z"):
+            dt = datetime.strptime(value[:-1], "%Y%m%dT%H%M%S").replace(tzinfo=timezone.utc)
+            return dt.astimezone().replace(tzinfo=None), False
+        return datetime.strptime(value, "%Y%m%dT%H%M%S"), False
+    except Exception:
+        return None, False
+
+
+def _parse_ics_events(text: str, calendar_name: str, source_kind: str,
+                      day_start: datetime, day_end: datetime,
+                      filter_range: bool = True) -> List[Dict[str, Any]]:
+    items: List[Dict[str, Any]] = []
+    if not text:
+        return items
+    unfolded: str = re.sub(r"\r?\n[ \t]", "", text)
+    for btype, block in re.findall(r"BEGIN:(VEVENT|VTODO)(.*?)END:\1", unfolded, re.S):
+        fields: Dict[str, List[Tuple[Dict[str, str], str]]] = {}
+        for line in block.splitlines():
+            if ":" not in line:
+                continue
+            head, val = line.split(":", 1)
+            parts = head.split(";")
+            name = parts[0].strip().upper()
+            params = {}
+            for p in parts[1:]:
+                if "=" in p:
+                    pk, pv = p.split("=", 1)
+                    params[pk.strip().upper()] = pv.strip()
+            fields.setdefault(name, []).append((params, val.strip()))
+        is_task: bool = (btype == "VTODO")
+        if is_task:
+            _status = fields.get("STATUS", [({}, "")])[0][1].strip().upper()
+            if _status in ("COMPLETED", "CANCELLED"):
+                continue
+            try:
+                if int(fields.get("PERCENT-COMPLETE", [({}, "0")])[0][1] or 0) >= 100:
+                    continue
+            except Exception:
+                pass
+        # Inicio/fin: en tareas manda DUE; en eventos, DTSTART..DTEND.
+        start = None
+        end = None
+        all_day = False
+        if is_task and "DUE" in fields:
+            start, all_day = _ics_parse_dt(fields["DUE"][0][1], fields["DUE"][0][0])
+        elif "DTSTART" in fields:
+            start, all_day = _ics_parse_dt(fields["DTSTART"][0][1], fields["DTSTART"][0][0])
+        if start is None:
+            continue
+        if "DTEND" in fields:
+            end, _ = _ics_parse_dt(fields["DTEND"][0][1], fields["DTEND"][0][0])
+        elif is_task and "DTSTART" in fields and "DUE" in fields:
+            end = _ics_parse_dt(fields["DUE"][0][1], fields["DUE"][0][0])[0] or (start + timedelta(hours=1))
+        if end is None:
+            end = start + (timedelta(days=1) if all_day else timedelta(hours=1))
+        if filter_range and "RRULE" not in fields and not (end > day_start and start < day_end):
+            continue
+        title = _ics_unescape(fields.get("SUMMARY", [({}, "")])[0][1]) or i18n("ui_no_subjects", "Sin asuntos")
+        loc = _ics_unescape(fields.get("LOCATION", [({}, "")])[0][1])
+        uid = fields.get("UID", [({}, "")])[0][1] or f"{title}|{start.isoformat()}"
+        occs: List[Tuple[datetime, datetime]] = [(start, end)]
+        rrule_raw = fields.get("RRULE", [({}, "")])[0][1]
+        if rrule_raw:
+            exp_base, exp_end = start, end
+            if is_task and "DTSTART" in fields:
+                _b0, _ = _ics_parse_dt(fields["DTSTART"][0][1], fields["DTSTART"][0][0])
+                if _b0 is not None:
+                    exp_base = _b0
+                    exp_end = end if end > _b0 else _b0 + timedelta(hours=1)
+            occs = _expand_rrule(exp_base, exp_end, rrule_raw, day_start, day_end)
+        # VALARM propio (TRIGGER relativo): instante de aviso alternativo
+        trig_delta = None
+        trig_related_end = False
+        if "TRIGGER" in fields:
+            _tp, _tv = fields["TRIGGER"][0]
+            trig_related_end = _tp.get("RELATED", "").upper() == "END"
+            trig_delta = _parse_ics_trigger(_tv)
+        for occ_start, occ_end in occs:
+            if filter_range and not (occ_end > day_start and occ_start < day_end):
+                continue
+            items.append({
+                "id": f"{source_kind}:{calendar_name}:{uid}" + (f"@{occ_start.date().isoformat()}" if len(occs) > 1 else ""),
+                "source": source_kind,
+                "kind": "task" if is_task else "event",
+                "calendar_name": calendar_name,
+                "title": title,
+                "start": occ_start.isoformat(),
+                "end": occ_end.isoformat(),
+                "all_day": bool(all_day),
+                "location": loc,
+                "deletable": False,
+                "announce_at": ((occ_end if trig_related_end else occ_start) + trig_delta).isoformat() if trig_delta is not None else None,
+            })
+    return items
+
+
+def _parse_ics_trigger(v: str) -> Optional[timedelta]:
+    """TRIGGER de VALARM: -PT15M / -P1D / PT0M -> timedelta con signo."""
+    m = re.match(r"^([+-])?P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$", (v or "").strip().upper())
+    if not m:
+        return None
+    sign = -1 if m.group(1) == "-" else 1
+    return sign * timedelta(weeks=int(m.group(2) or 0), days=int(m.group(3) or 0),
+                            hours=int(m.group(4) or 0), minutes=int(m.group(5) or 0),
+                            seconds=int(m.group(6) or 0))
+
+
+def _expand_rrule(start: datetime, end: datetime, rrule: str,
+                  day_start: datetime, day_end: datetime) -> List[Tuple[datetime, datetime]]:
+    """Expansión RRULE acotada a la ventana pedida (DAILY/WEEKLY/MONTHLY/YEARLY).
+
+    Cubre series semanales y cumpleaños/holidays anuales sin librerías
+    externas. BYDAY ordinal en MONTHLY queda fuera de alcance (v1).
+    """
+    params: Dict[str, str] = {}
+    for part in rrule.split(";"):
+        if "=" in part:
+            k, v = part.split("=", 1)
+            params[k.strip().upper()] = v.strip()
+    freq = params.get("FREQ", "").upper()
+    try:
+        interval = max(1, int(params.get("INTERVAL", "1")))
+    except Exception:
+        interval = 1
+    count_limit = None
+    try:
+        if params.get("COUNT"):
+            count_limit = int(params["COUNT"])
+    except Exception:
+        count_limit = None
+    until = None
+    if params.get("UNTIL"):
+        udt, uall = _ics_parse_dt(params["UNTIL"], {})
+        if udt is not None:
+            until = udt + timedelta(days=1) if uall else udt
+    duration = end - start
+    occs: List[Tuple[datetime, datetime]] = []
+
+    def _add(cur: datetime) -> None:
+        if cur + duration > day_start and cur < day_end:
+            occs.append((cur, cur + duration))
+
+    if freq == "DAILY":
+        cur = start
+        n = 0
+        while cur < day_end and n < 10000:
+            if until is not None and cur >= until:
+                break
+            if count_limit is not None and n >= count_limit:
+                break
+            _add(cur)
+            cur += timedelta(days=interval)
+            n += 1
+    elif freq == "WEEKLY":
+        daymap = {"MO": 0, "TU": 1, "WE": 2, "TH": 3, "FR": 4, "SA": 5, "SU": 6}
+        byday = params.get("BYDAY", "")
+        wanted = sorted({daymap[d.strip()[-2:]] for d in byday.split(",") if d.strip()[-2:] in daymap}) if byday else [start.weekday()]
+        cur_day = start.date()
+        emitted = 0
+        n = 0
+        while datetime.combine(cur_day, start.time()) < day_end and n < 10000:
+            cur = datetime.combine(cur_day, start.time())
+            if cur.weekday() in wanted and ((cur_day - start.date()).days // 7) % interval == 0:
+                if until is not None and cur >= until:
+                    break
+                if count_limit is not None and emitted >= count_limit:
+                    break
+                _add(cur)
+                emitted += 1
+            cur_day += timedelta(days=1)
+            n += 1
+    elif freq in ("MONTHLY", "YEARLY") and "BYDAY" not in params:
+        cur = start
+        n = 0
+        while cur < day_end and n < 1200:
+            if until is not None and cur >= until:
+                break
+            if count_limit is not None and n >= count_limit:
+                break
+            _add(cur)
+            n += 1
+            try:
+                if freq == "MONTHLY":
+                    y = cur.year + (1 if cur.month == 12 else 0)
+                    mth = 1 if cur.month == 12 else cur.month + interval
+                    # avanzar 'interval' meses respetando fin de mes
+                    total = (cur.year * 12 + (cur.month - 1)) + interval
+                    y, mth = total // 12, total % 12 + 1
+                    import calendar as _cal
+
+                    cur = cur.replace(year=y, month=mth, day=min(cur.day, _cal.monthrange(y, mth)[1]))
+                else:
+                    cur = cur.replace(year=cur.year + interval)
+            except ValueError:
+                try:
+                    cur = cur.replace(year=cur.year + interval, day=28)
+                except Exception:
+                    break
+    else:
+        _add(start)
+    return occs
+
+
+def _eds_source_names() -> Dict[str, str]:
+    names: Dict[str, str] = {}
+    src_dir = os.path.join(os.path.expanduser("~"), ".config", "evolution", "sources")
+    try:
+        fnames = os.listdir(src_dir)
+    except Exception:
+        return names
+    for fn in fnames:
+        if not fn.endswith(".source"):
+            continue
+        uid = fn[: -len(".source")]
+        name = ""
+        enabled = True
+        try:
+            with open(os.path.join(src_dir, fn), encoding="utf-8", errors="ignore") as fh:
+                for line in fh:
+                    if line.startswith("DisplayName=") and not name:
+                        name = line.split("=", 1)[1].strip()
+                    elif line.startswith("Enabled="):
+                        enabled = line.split("=", 1)[1].strip().lower() == "true"
+        except Exception:
+            continue
+        if enabled:
+            names[uid] = name or uid[:8]
+    return names
+
+
+def _eds_cache_events(subdir: str, source_kind: str, day_start: datetime, day_end: datetime) -> List[Dict[str, Any]]:
+    """Lee una caché EDS (calendar|tasks) completa y filtra el día en Python.
+
+    Mismo esquema para eventos y tareas (ECacheObjects con occur_* en texto
+    YYYYMMDDHHMMSS o NULL); los blobs VTODO se parsean igual que VEVENT.
+    """
+    import glob as _glob
+    import sqlite3
+
+    names = _eds_source_names()
+    items: List[Dict[str, Any]] = []
+    cache_dir = os.path.join(os.path.expanduser("~"), ".cache", "evolution", subdir)
+    for db in sorted(_glob.glob(os.path.join(cache_dir, "*", "cache.db"))):
+        uid = os.path.basename(os.path.dirname(db))
+        if uid == "trash":
+            continue
+        cal_name = names.get(uid, uid[:8])
+        try:
+            con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+            try:
+                rows = con.execute(
+                    "SELECT ECacheUID, ECacheOBJ, occur_start, occur_end FROM ECacheObjects"
+                ).fetchall()
+            finally:
+                con.close()
+        except Exception as e:
+            logger.warning(f"Agenda EDS ({subdir}): no se pudo leer cache {uid[:8]}: {e}")
+            continue
+        for ecache_uid, blob, occ_s, occ_e in rows:
+            parsed = _parse_ics_events(blob or "", cal_name, source_kind,
+                                        day_start, day_end, filter_range=False)
+            for ev in parsed:
+                occ_start = _parse_occur(str(occ_s)) if occ_s else None
+                if occ_start is not None and len(parsed) == 1:
+                    try:
+                        st0 = datetime.fromisoformat(ev["start"])
+                        en0 = datetime.fromisoformat(ev["end"])
+                        occ_end = _parse_occur(str(occ_e)) if occ_e else occ_start + (en0 - st0)
+                        ev["start"] = occ_start.isoformat()
+                        ev["end"] = occ_end.isoformat()
+                        if ev.get("announce_at"):
+                            try:
+                                _a0 = datetime.fromisoformat(ev["announce_at"])
+                                ev["announce_at"] = (occ_start + (_a0 - st0)).isoformat()
+                            except Exception:
+                                pass
+                    except Exception:
+                        pass
+                try:
+                    st = datetime.fromisoformat(ev["start"])
+                    en = datetime.fromisoformat(ev["end"])
+                except Exception:
+                    continue
+                if not (en > day_start and st < day_end):
+                    continue
+                ev["id"] = f"{'cal' if source_kind == 'calendar' else 'task'}:{uid}:{ecache_uid}"
+                items.append(ev)
+    # Respaldo: .ics locales del backend (calendar.ics / tasks.ics)
+    try:
+        local_name = "calendar.ics" if subdir == "calendar" else "tasks.ics"
+        for ics_path in sorted(_glob.glob(os.path.join(
+                os.path.expanduser("~"), ".local", "share", "evolution", subdir, "*", local_name))):
+            luid = os.path.basename(os.path.dirname(ics_path))
+            got = _ics_file_events(ics_path, names.get(luid, luid[:8]), day_start, day_end,
+                                   source_kind=source_kind)
+            items.extend(got)
+    except Exception as e:
+        logger.warning(f"Agenda EDS ({subdir}) respaldo ICS fallo: {e}")
+    return items
+
+
+def _eds_calendar_events(day_start: datetime, day_end: datetime) -> List[Dict[str, Any]]:
+    return _eds_cache_events("calendar", "calendar", day_start, day_end)
+
+
+def _eds_task_events(day_start: datetime, day_end: datetime) -> List[Dict[str, Any]]:
+    return _eds_cache_events("tasks", "task", day_start, day_end)
+
+
+def _parse_occur(v: str) -> Optional[datetime]:
+    """occur_* de EDS: texto 'YYYYMMDDHHMMSS' (hora local expandida)."""
+    v = (v or "").strip()
+    for fmt in ("%Y%m%d%H%M%S", "%Y%m%d"):
+        try:
+            return datetime.strptime(v, fmt)
+        except Exception:
+            continue
+    return None
+
+
+def _ics_file_events(path: str, calendar_name: str, day_start: datetime, day_end: datetime,
+                     source_kind: str = "calendar") -> List[Dict[str, Any]]:
+    try:
+        with open(path, encoding="utf-8", errors="ignore") as fh:
+            text = fh.read()
+    except Exception:
+        return []
+    return _parse_ics_events(text, calendar_name, source_kind, day_start, day_end)
+
+
+def _ics_url_events(url: str, day_start: datetime, day_end: datetime) -> List[Dict[str, Any]]:
+    import hashlib
+
+    if requests is None:
+        return []
+    cache_dir = os.path.join(os.path.expanduser("~"), ".config", "Fina", "calendar_cache")
+    try:
+        os.makedirs(cache_dir, exist_ok=True)
+    except Exception:
+        pass
+    fname = os.path.join(cache_dir, hashlib.sha1(url.encode()).hexdigest() + ".ics")
+    stale = True
+    try:
+        stale = (time.time() - os.path.getmtime(fname)) > 3600
+    except Exception:
+        stale = True
+    if stale:
+        try:
+            resp = requests.get(url, timeout=10)
+            if resp.ok and resp.text:
+                with open(fname, "w", encoding="utf-8") as fh:
+                    fh.write(resp.text)
+        except Exception as e:
+            logger.warning(f"Agenda ICS URL fallo ({url[:40]}...): {e}")
+    try:
+        from urllib.parse import urlparse
+
+        cal_name = urlparse(url).netloc or "Web"
+    except Exception:
+        cal_name = "Web"
+    return _ics_file_events(fname, cal_name, day_start, day_end)
+
+
+def _agenda_setting_list(key: str) -> List[str]:
+    try:
+        v = get_unified_config(key)
+    except Exception:
+        v = None
+    if isinstance(v, list):
+        return [str(x).strip() for x in v if str(x).strip()]
+    if isinstance(v, str) and v.strip():
+        return [p.strip() for p in v.replace(",", ";").split(";") if p.strip()]
+    return []
+
+
+def parse_reminder_datetime(time_str: Any, base: Optional[datetime] = None) -> Optional[datetime]:
+    """Parsea una hora hablada simple (14:30 / 3 pm / 3) a datetime de hoy."""
+    base = base or datetime.now()
+    if not time_str:
+        return None
+    t = str(time_str).strip().lower()
+    m = re.search(r"(\d{1,2})[:.](\d{2})", t)
+    if m:
+        h, mi = int(m.group(1)), int(m.group(2))
+        if h > 23 or mi > 59:
+            return None
+        return base.replace(hour=h, minute=mi, second=0, microsecond=0)
+    m = re.search(r"(\d{1,2})\s*(am|pm|a\.m\.|p\.m\.)", t)
+    if m:
+        h = int(m.group(1)) % 12
+        if m.group(2).startswith("p"):
+            h += 12
+        return base.replace(hour=h, minute=0, second=0, microsecond=0)
+    m = re.match(r"^\s*(\d{1,2})\s*(hs|h|horas)?\s*$", t)
+    if m:
+        h = int(m.group(1))
+        if h <= 23:
+            return base.replace(hour=h, minute=0, second=0, microsecond=0)
+    return None
+
+
+def _reminder_dt(r: Dict[str, Any], now: Optional[datetime] = None) -> Optional[datetime]:
+    raw = r.get("datetime")
+    if raw:
+        try:
+            return datetime.fromisoformat(str(raw))
+        except Exception:
+            pass
+    base = now or datetime.now()
+    dt = parse_reminder_datetime(r.get("time", ""), base=base)
+    if dt is not None and dt <= base:
+        dt = dt + timedelta(days=1)
+    return dt
+
+
+def get_day_agenda(date_str: Optional[str] = None) -> Dict[str, Any]:
+    """Agenda del día fusionada: calendario del sistema (proveedores
+    detectados) + recordatorios propios de Fina. Nunca lanza."""
+    import glob as _glob
+
+    now = datetime.now()
+    try:
+        day = datetime.strptime(date_str, "%Y-%m-%d").date() if date_str else now.date()
+    except Exception:
+        day = now.date()
+    day_start = datetime.combine(day, datetime.min.time())
+    day_end = day_start + timedelta(days=1)
+    items: List[Dict[str, Any]] = []
+    sources: List[str] = []
+    enabled_raw = get_unified_config("AGENDA_CALENDAR_ENABLED", True)
+    enabled = enabled_raw not in (False, "false", "False", "0", 0, "no", "No")
+    if enabled:
+        # Fuentes detectadas aunque hoy no tengan eventos (para el aviso UI)
+        try:
+            import glob as _glob2
+
+            _present = {os.path.basename(os.path.dirname(p)) for p in
+                        _glob2.glob(os.path.join(os.path.expanduser("~"), ".cache", "evolution", "calendar", "*", "cache.db"))}
+            _present |= {os.path.basename(os.path.dirname(p)) for p in
+                         _glob2.glob(os.path.join(os.path.expanduser("~"), ".cache", "evolution", "tasks", "*", "cache.db"))}
+            for _uid, _nm in _eds_source_names().items():
+                if _uid in _present and _nm not in sources:
+                    sources.append(_nm)
+            for _uid in sorted(_present):
+                if _uid[:8] not in sources and _uid not in _eds_source_names():
+                    sources.append(_uid[:8])
+        except Exception:
+            pass
+        try:
+            eds = _eds_calendar_events(day_start, day_end)
+            items.extend(eds)
+            sources.extend(sorted({e["calendar_name"] for e in eds}))
+        except Exception as e:
+            logger.warning(f"Agenda EDS fallo: {e}")
+        # Respaldo: .ics locales de EDS (fuentes locales sin cache remota)
+        try:
+            names = _eds_source_names()
+            for ics_path in sorted(_glob.glob(os.path.join(
+                    os.path.expanduser("~"), ".local", "share", "evolution", "calendar", "*", "calendar.ics"))):
+                uid = os.path.basename(os.path.dirname(ics_path))
+                nm = names.get(uid, uid[:8])
+                got = _ics_file_events(ics_path, nm, day_start, day_end)
+                items.extend(got)
+                if got and nm not in sources:
+                    sources.append(nm)
+        except Exception as e:
+            logger.warning(f"Agenda ICS locales fallo: {e}")
+        # ICS conocidos por escritorio (Orage/XFCE, KOrganizer) si existen
+        known = [(os.path.expanduser("~/.config/orage/oragecal.ics"), "Orage")]
+        for path, nm in known:
+            if os.path.isfile(path):
+                got = _ics_file_events(path, nm, day_start, day_end)
+                items.extend(got)
+                if nm not in sources:
+                    sources.append(nm)
+        for ics_path in sorted(_glob.glob(os.path.expanduser("~/.local/share/korganizer/*.ics"))):
+            got = _ics_file_events(ics_path, "KOrganizer", day_start, day_end)
+            items.extend(got)
+            if got and "KOrganizer" not in sources:
+                sources.append("KOrganizer")
+        # Configurados por el usuario: rutas y URLs ICS (calendario externo)
+        for path in _agenda_setting_list("AGENDA_ICS_PATHS"):
+            if os.path.isfile(os.path.expanduser(path)):
+                nm = os.path.basename(path)
+                got = _ics_file_events(os.path.expanduser(path), nm, day_start, day_end)
+                items.extend(got)
+                if nm not in sources:
+                    sources.append(nm)
+        for url in _agenda_setting_list("AGENDA_ICS_URLS"):
+            if url.startswith(("http://", "https://")):
+                got = _ics_url_events(url, day_start, day_end)
+                items.extend(got)
+                for g in got:
+                    if g["calendar_name"] not in sources:
+                        sources.append(g["calendar_name"])
+        # Tareas EDS (VTODO: Planify sincronizado por CalDAV, GNOME Tasks...)
+        if get_unified_config("AGENDA_TASKS_ENABLED", True) not in (False, "false", "False", "0", 0, "no", "No"):
+            try:
+                titems = _eds_task_events(day_start, day_end)
+                items.extend(titems)
+                for _t in titems:
+                    if _t["calendar_name"] not in sources:
+                        sources.append(_t["calendar_name"])
+            except Exception as e:
+                logger.warning(f"Agenda EDS-tasks fallo: {e}")
+    # Recordatorios propios de Fina (fuente "fina", borrables al disparar)
+    try:
+        with open(_get_data_file(), "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        for idx, r in enumerate(data.get("reminders", [])):
+            if not r.get("active", True):
+                continue
+            dt = _reminder_dt(r, now)
+            items.append({
+                "id": f"fina:{idx}", "source": "fina", "calendar_name": "Fina",
+                "title": str(r.get("task", "")), "start": dt.isoformat() if dt else None,
+                "end": None, "all_day": False, "location": "",
+                "start_label": str(r.get("time", "")), "deletable": True,
+            })
+    except Exception as e:
+        logger.warning(f"Agenda: no se pudieron leer recordatorios Fina: {e}")
+    # Dedupe de externos por título+inicio; orden por hora (sin hora al final)
+    seen = set()
+    uniq: List[Dict[str, Any]] = []
+    for it in items:
+        if it.get("source") in ("calendar", "task"):
+            key = ((it.get("title") or "").strip().lower(), it.get("start"))
+            if key in seen:
+                continue
+            seen.add(key)
+        uniq.append(it)
+    uniq.sort(key=lambda x: (x.get("start") is None, x.get("start") or ""))
+    return {"date": day.isoformat(), "items": uniq, "sources": sources,
+            "calendar_found": bool(sources)}
+
+
+def _get_day_agenda_cached() -> Dict[str, Any]:
+    today = datetime.now().date().isoformat()
+    if _AGENDA_TICK_CACHE.get("date") == today and (time.time() - _AGENDA_TICK_CACHE.get("ts", 0)) < 120:
+        return _AGENDA_TICK_CACHE["data"]
+    data = get_day_agenda(today)
+    _AGENDA_TICK_CACHE.update({"ts": time.time(), "date": today, "data": data})
+    return data
+
+
+def _schedule_tick(speak_func, announced: set) -> None:
+    now = datetime.now()
+    # 1) Recordatorios de Fina vencidos: anunciar y ELIMINAR.
+    try:
+        f = _get_data_file()
+        with open(f, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+    except Exception:
+        data = {"notes": [], "reminders": []}
+    changed = False
+    due = []
+    for r in list(data.get("reminders", [])):
+        if not r.get("active", True):
+            continue
+        dt = _reminder_dt(r, now)
+        if dt is None:
+            continue
+        if not r.get("datetime"):
+            r["datetime"] = dt.isoformat()  # persistir el parseo legacy
+            changed = True
+        if dt <= now:
+            due.append(r)
+            data["reminders"].remove(r)
+            changed = True
+    if changed:
+        try:
+            with open(f, "w", encoding="utf-8") as fh:
+                json.dump(data, fh, indent=2)
+        except Exception as e:
+            logger.warning(f"Agenda: no se pudo guardar user_data: {e}")
+    for r in due:
+        logger.info(f"📅 Recordatorio Fina disparado: {r.get('task')}")
+        if speak_func:
+            speak_func(i18n("msg_reminder_firing", "Recordatorio: {task}.").replace("{task}", str(r.get("task", ""))))
+    # 2) Eventos del calendario del sistema: anunciar sin tocarlos jamás.
+    try:
+        lead = int(get_unified_config("AGENDA_LEAD_MIN", 0) or 0)
+    except Exception:
+        lead = 0
+    horizon = now + timedelta(minutes=lead)
+    agenda = _get_day_agenda_cached()
+    today = now.date().isoformat()
+    for ev in agenda.get("items", []):
+        if ev.get("source") not in ("calendar", "task") or not ev.get("start"):
+            continue
+        key = (ev.get("id", ""), ev["start"])
+        if key in announced:
+            continue
+        try:
+            st = datetime.fromisoformat(ev["start"])
+        except Exception:
+            continue
+        fire_at = None
+        if ev.get("announce_at"):
+            try:
+                fire_at = datetime.fromisoformat(ev["announce_at"])
+            except Exception:
+                fire_at = None
+        if fire_at is not None:
+            # VALARM propio del evento/tarea: avisar a esa hora (aunque sea tarde, el mismo día)
+            if fire_at <= now:
+                announced.add(key)
+                if speak_func:
+                    if fire_at < st:
+                        _mins = int((st - fire_at).total_seconds() // 60)
+                        speak_func(i18n(
+                            "msg_calendar_event_soon", "Evento en {minutes} minutos: {title}."
+                        ).replace("{minutes}", str(_mins)).replace("{title}", str(ev.get("title", ""))))
+                    else:
+                        speak_func(i18n(
+                            "msg_calendar_event_starting", "Evento del calendario: {title}, a las {time}."
+                        ).replace("{title}", str(ev.get("title", ""))).replace("{time}", st.strftime("%H:%M")))
+            continue
+        if now - timedelta(seconds=30) <= st <= horizon:
+            announced.add(key)
+            if speak_func:
+                if lead > 0:
+                    speak_func(i18n(
+                        "msg_calendar_event_soon", "Evento en {minutes} minutos: {title}."
+                    ).replace("{minutes}", str(lead)).replace("{title}", str(ev.get("title", ""))))
+                else:
+                    speak_func(i18n(
+                        "msg_calendar_event_starting", "Evento del calendario: {title}, a las {time}."
+                    ).replace("{title}", str(ev.get("title", ""))).replace("{time}", st.strftime("%H:%M")))
+    for k in list(announced):
+        if not str(k[1]).startswith(today):
+            announced.discard(k)
+
+
+def run_schedule_loop(speak_func=None, *args, **kwargs):
+    """Hilo de agenda: recordatorios de Fina (se borran al sonar) y avisos de
+    eventos del calendario del sistema (solo lectura), cada 20 s."""
+    announced: set = set()
+    logger.info("📅 Scheduler de agenda activo")
+    while True:
+        try:
+            _schedule_tick(speak_func, announced)
+        except Exception as e:
+            logger.warning(f"Agenda scheduler tick fallo: {e}")
+        time.sleep(20)
+
 
 def get_doorbell_status_cmd(*args, **kwargs): 
     # Intentamos verificar si la IP del timbre está en línea

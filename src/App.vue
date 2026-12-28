@@ -61,6 +61,20 @@ const hwProfile = ref(null);
 const lowPower = computed(() =>
     ["tier_0_minimal", "tier_1_eco"].includes(hwProfile.value?.tier) || hwProfile.value?.recommended_ui_blur === false
 );
+// --- AGENDA DEL DÍA (calendario real del sistema + recordatorios de Fina) ---
+const dayEvents = ref([]);
+const fetchAgendaDay = async () => {
+    try {
+        const res = await fetch("http://127.0.0.1:18000/api/agenda/day");
+        if (!res.ok) return;
+        const data = await res.json();
+        dayEvents.value = (data.items || [])
+            .filter(ev => ev && ev.start)
+            .sort((a, b) => new Date(a.start) - new Date(b.start))
+            .slice(0, 4);
+    } catch (e) { /* backend aún no listo */ }
+};
+
 const syncHardwareProfile = async () => {
     try {
         const res = await fetch("http://127.0.0.1:18000/api/hardware");
@@ -218,7 +232,7 @@ const activeTvRoom = ref('Living');
 const roomList = ['Dormitorio', 'Living', 'Comedor', 'Cocina', 'Cobertizo', 'Deco'];
 const activeBioTab = ref('huella');
 const activeCameraView = ref('grid');
-const version = "Fina Seinen v0.1.14 (28/12/2026)";
+const version = "Fina Seinen v0.1.15 (28/12/2026)";
 const buildDate = "Vie 13 Mar 2026 13:30";
 
 const showOptInModal = ref(false);
@@ -2413,6 +2427,8 @@ onMounted(() => {
         // Cargar información base del sistema
         await syncSystemInfo();
         syncHardwareProfile();
+        fetchAgendaDay();
+        setInterval(fetchAgendaDay, 300000);
         
         // Cargar clima y programar sincronización cada 15 min (alineado al minuto 0)
         updateWeather();
@@ -3740,7 +3756,7 @@ const selectFolder = async (settingKey) => {
                                         <span class="text-xs font-bold text-slate-400 uppercase tracking-widest">{{ currentDate }}</span>
                                     </div>
                                     <div class="flex items-center gap-4">
-                                        <span class="text-[10px] font-black text-slate-500 uppercase tracking-widest">{{ t('ui_today_events', '3 Eventos Hoy') }}</span>
+                                        <span class="text-[10px] font-black text-slate-500 uppercase tracking-widest">{{ dayEvents.length }} {{ t('ui_today_events', 'Eventos Hoy') }}</span>
 
                                         <i class="fa-solid fa-calendar-day text-slate-500"></i>
                                     </div>
@@ -3755,80 +3771,29 @@ const selectFolder = async (settingKey) => {
                                         class="absolute top-[80px] left-8 w-[65%] h-[4px] bg-gradient-to-r from-cyan-500 via-purple-500 to-pink-500 rounded-full shadow-[0_0_10px_rgba(6,182,212,0.5)]">
                                     </div>
 
-                                    <div class="flex justify-between items-start relative px-8">
-                                        <!-- Point 1 -->
-                                        <div class="flex flex-col items-center gap-6 w-1/4 group/item cursor-pointer">
+                                    <div class="flex justify-between items-start relative px-8 gap-4">
+                                        <div v-for="(ev, idx) in dayEvents" :key="ev.id || idx"
+                                            class="flex flex-col items-center gap-6 flex-1 group/item cursor-pointer min-w-0">
                                             <div
-                                                class="w-14 h-14 rounded-2xl bg-slate-900 border border-cyan-500/50 flex items-center justify-center text-cyan-400 shadow-[0_0_20px_rgba(6,182,212,0.2)] group-hover/item:scale-110 transition-transform">
-                                                <i class="fa-solid fa-laptop-code text-xl"></i>
+                                                class="w-14 h-14 rounded-2xl bg-slate-900 border flex items-center justify-center transition-transform group-hover/item:scale-110"
+                                                :class="ev.kind === 'task' ? 'border-purple-500/50 text-purple-400 shadow-[0_0_20px_rgba(168,85,247,0.2)]' : 'border-cyan-500/50 text-cyan-400 shadow-[0_0_20px_rgba(6,182,212,0.2)]'">
+                                                <i class="fa-solid text-xl" :class="ev.kind === 'task' ? 'fa-list-check' : 'fa-calendar-day'"></i>
                                             </div>
                                             <div
                                                 class="w-5 h-5 rounded-full bg-cyan-500 border-4 border-slate-950 z-10 shadow-[0_0_15px_cyan]">
                                             </div>
-                                            <div
-                                                class="text-center group-hover/item:-translate-y-1 transition-transform">
-                                                <span
-                                                    class="text-[12px] font-black text-white uppercase tracking-widest">9:00
-                                                    AM</span>
-                                                <p
-                                                    class="text-[10px] text-cyan-200 mt-2 font-bold uppercase tracking-tight">
-                                                    {{ t('ui_dev_fina', 'Desarrollo Fina V3') }}
+                                            <div class="text-center group-hover/item:-translate-y-1 transition-transform min-w-0">
+                                                <span class="text-[12px] font-black text-white uppercase tracking-widest">
+                                                    {{ new Date(ev.start).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }}
+                                                </span>
+                                                <p class="text-[10px] text-cyan-200 mt-2 font-bold uppercase tracking-tight truncate max-w-[160px]" :title="ev.title">
+                                                    {{ ev.title }}
                                                 </p>
-                                                <span class="text-[9px] text-slate-500 font-bold uppercase">{{ t('ui_sprint_coding', 'Sprint Coding') }}</span>
-
+                                                <span class="text-[9px] text-slate-500 font-bold uppercase">{{ ev.calendar_name || ev.source || '' }}</span>
                                             </div>
                                         </div>
-
-                                        <!-- Point 2 -->
-                                        <div class="flex flex-col items-center gap-6 w-1/4 group/item cursor-pointer">
-                                            <div
-                                                class="w-14 h-14 rounded-2xl bg-slate-900 border border-purple-500/50 flex items-center justify-center text-purple-400 shadow-[0_0_20px_rgba(168,85,247,0.2)] group-hover/item:scale-110 transition-transform">
-                                                <i class="fa-solid fa-server text-xl"></i>
-                                            </div>
-                                            <div
-                                                class="w-5 h-5 rounded-full bg-purple-500 border-4 border-slate-950 z-10 shadow-[0_0_15px_purple]">
-                                            </div>
-                                            <div
-                                                class="text-center group-hover/item:-translate-y-1 transition-transform">
-                                                <div class="flex items-center justify-center">
-                                                    <span
-                                                        class="text-[12px] font-black text-white uppercase tracking-widest">13:30
-                                                        PM</span>
-                                                    <i
-                                                        class="fa-solid fa-bell text-[8px] text-orange-400 ml-2 animate-bounce"></i>
-                                                </div>
-                                                <p
-                                                    class="text-[10px] text-purple-200 mt-2 font-bold uppercase tracking-tight">
-                                                    {{ t('ui_server_maint', 'Mantenimiento Server') }}
-                                                </p>
-                                                <span class="text-[9px] text-slate-500 font-bold uppercase">{{ t('ui_update_logs', 'Update Logs') }}</span>
-
-                                            </div>
-                                        </div>
-
-                                        <!-- Point 3 -->
-                                        <div class="flex flex-col items-center gap-6 w-1/4 group/item cursor-pointer">
-                                            <div
-                                                class="w-14 h-14 rounded-2xl bg-slate-900 border border-pink-500/50 flex items-center justify-center text-pink-400 shadow-[0_0_20px_rgba(236,72,153,0.2)] group-hover/item:scale-110 transition-transform">
-                                                <i class="fa-solid fa-rocket text-xl"></i>
-                                            </div>
-                                            <div
-                                                class="w-5 h-5 rounded-full bg-pink-500/20 border-4 border-white/5 z-10">
-                                            </div>
-                                            <div
-                                                class="text-center group-hover/item:-translate-y-1 transition-transform">
-                                                <div class="flex items-center justify-center">
-                                                    <span
-                                                        class="text-[12px] font-black text-white uppercase tracking-widest">18:00
-                                                        PM</span>
-                                                    <i class="fa-solid fa-bell text-[8px] text-slate-600 ml-2"></i>
-                                                </div>
-                                                <p
-                                                    class="text-[10px] text-pink-200 mt-2 font-bold uppercase tracking-tight">
-                                                    {{ t('ui_prod_deploy', 'Deploy Producción') }}
-                                                </p>
-                                                <span class="text-[9px] text-slate-500 font-bold uppercase">{{ t('ui_release', 'Release') }}</span>
-                                            </div>
+                                        <div v-if="dayEvents.length === 0" class="text-center w-full py-2">
+                                            <span class="text-[11px] font-black text-slate-500 uppercase tracking-widest">{{ t('ui_no_events_today', 'Sin eventos hoy') }}</span>
                                         </div>
                                     </div>
                                 </div>

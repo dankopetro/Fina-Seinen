@@ -155,7 +155,7 @@ config, CONFIG_FOUND = load_config()
 
 # --- DIAGNÓSTICO INICIAL ---
 import getpass
-print(f"🧠 Cerebro de Fina Iniciado... (V0.1.14 ({time.strftime('%d/%m/%Y %H:%M')}))", flush=True)
+print(f"🧠 Cerebro de Fina Iniciado... (V0.1.15 ({time.strftime('%d/%m/%Y %H:%M')}))", flush=True)
 print(f"👤 Corriendo como: {getpass.getuser()}", flush=True)
 if os.getuid() == 0:
     print("⚠️  [ADVERTENCIA] Fina está siendo ejecutada como ROOT.", flush=True)
@@ -297,7 +297,7 @@ async def resolve_contact_proactive(query, contacts, voice_model, model_for_list
     return None, None
 
 # --- Metadata del Sistema ---
-FINA_VERSION = "Fina Seinen v0.1.14"
+FINA_VERSION = "Fina Seinen v0.1.15"
 FINA_AUTHOR = "Dankopetro"
 FINA_CREATED = "el 04 de Marzo de 2026 a las 12:15"
 
@@ -537,6 +537,17 @@ async def main():
                     except: pass
                     time.sleep(30) # LITE: Reducido para ahorrar CPU (antes 10)
             threading.Thread(target=system_stats_worker, daemon=True).start()
+
+            # Scheduler de recordatorios + avisos de calendario (cada 20 s, liviano)
+            try:
+                threading.Thread(
+                    target=run_schedule_loop,
+                    kwargs={"speak_func": lambda text, model=DEFAULT_VOICE: speak(text, model)},
+                    daemon=True,
+                ).start()
+                print("📅 Scheduler de agenda iniciado.")
+            except Exception as e:
+                print(f"⚠️ Scheduler de agenda no inició: {e}")
 
             # Inicializar biometría SOLO si el perfil de hardware lo recomienda
             # (tier_0/tier_1: Voice ID por resemblyzer+torch pesa demasiado en
@@ -1215,14 +1226,31 @@ async def main():
             elif intent == "read_email":
                 speak(i18n("msg_checking_inbox", "Revisando tu bandeja de entrada..."), selected_voice_model)
                 unread = count_recent_unread_emails(imap_server, EMAIL_USER, EMAIL_PASSWORD, 7)
-                speak(f"Tienes {unread} correos no leídos en los últimos 7 días", selected_voice_model)
-                speak(i18n("msg_read_emails_query", "¿Quieres que los lea?"), selected_voice_model)
-                reply = listen(model, language=sys_lang)
-                if detect_intent(reply.lower())[0] == "yes":
-                    from_, subject, date_, unread_msg_nums = read_recent_unread_emails(imap_server, EMAIL_USER, EMAIL_PASSWORD, 7, 4)
-                    command = f"Summarize this mail \n_from_: {from_} \ndate: {date_}\nSubject: {subject}"
-                    response = await get_mistral_response(command)
-                    speak(clean_text_for_speech(response), selected_voice_model)
+                if unread is None:
+                    # Fallo de IMAP: NO disfrazarlo de «0 correos» (de Fina Ergen).
+                    speak(i18n("msg_email_check_failed", "No pude revisar tu bandeja de entrada. Revisá la conexión o las credenciales."), selected_voice_model)
+                else:
+                    speak(i18n("msg_unread_emails_count", "Tenés {n} correos no leídos en los últimos 7 días.").replace("{n}", str(unread)), selected_voice_model)
+                    if unread > 0:
+                        speak(i18n("msg_read_emails_query", "¿Quieres que los lea?"), selected_voice_model)
+                        reply = listen(model, language=sys_lang)
+                        if detect_intent((reply or "").lower())[0] == "yes":
+                            result = read_recent_unread_emails(imap_server, EMAIL_USER, EMAIL_PASSWORD, 7, 4)
+                            if not result or not result[3]:
+                                speak(i18n("msg_email_check_failed", "No pude revisar tu bandeja de entrada. Revisá la conexión o las credenciales."), selected_voice_model)
+                            else:
+                                from_, subject, date_, unread_msg_nums = result
+                                command = f"Summarize this mail \n_from_: {from_} \ndate: {date_}\nSubject: {subject}"
+                                response = await get_mistral_response(command)
+                                # Sin IA disponible, leer el correo tal cual en vez de colgar (de Ergen).
+                                ai_error_conn = i18n("msg_ai_connect_error", "Error conectando con la IA.")
+                                ai_error_key = i18n("msg_ai_key_missing", "No tengo clave de IA configurada (GROQ_API_KEY).")
+                                if response == ai_error_conn or response == ai_error_key:
+                                    fb = i18n("msg_email_ai_fallback", "La IA no está disponible ahora. Te leo el correo tal cual: de {from_}, asunto: {subject}, fecha: {date_}.")
+                                    fb = fb.replace("{from_}", str(from_ or "")).replace("{subject}", str(subject or "")).replace("{date_}", str(date_ or ""))
+                                    speak(clean_text_for_speech(fb), selected_voice_model)
+                                else:
+                                    speak(clean_text_for_speech(response), selected_voice_model)
 
             elif intent == "send_email":
                 contacts = load_contacts()
