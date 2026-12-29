@@ -222,6 +222,10 @@ const activeTab = ref("dashboard");
 const audioIntensity = ref(0.2);
 const speechAnimationInterval = ref(null);
 const showDoorbell = ref(false);
+const doorbellEnded = ref(false); // llamada terminada con el panel abierto: mostrar la pregunta de cierre
+const doorbellConnFailed = ref(false); // la llamada no llegó a conectarse: mostrar el motivo en vez de pantalla muda
+const doorbellPreview = ref(null); // contador regresivo de vistas en vivo hoy (lo publica el monitor vía /api/state)
+let lastDoorbellConnFailedSeq = null; // baseline del contador doorbell_conn_failed_seq (polling /api/state)
 const showDoorbellManager = ref(false);
 const doorbellPayload = ref({});
 const doorbellStreamSrc = ref("");
@@ -238,7 +242,7 @@ const activeTvRoom = ref('Living');
 const roomList = ['Dormitorio', 'Living', 'Comedor', 'Cocina', 'Cobertizo', 'Deco'];
 const activeBioTab = ref('huella');
 const activeCameraView = ref('grid');
-const version = "Fina Seinen v0.1.22 (28/12/2026)";
+const version = "Fina Seinen v0.1.23 (28/12/2026)";
 const buildDate = "Vie 13 Mar 2026 13:30";
 
 const showOptInModal = ref(false);
@@ -1658,13 +1662,51 @@ const clearDoorbellTimer = () => {
     }
 };
 
+const reportDoorbellPanelState = (open, declined = false) => {
+    fetch("http://127.0.0.1:18000/api/state", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ doorbell_panel_open: !!open, doorbell_close_declined: !!declined }),
+    }).catch(() => { });
+};
+
+const declineDoorbellClose = () => {
+    // El usuario rechazó el cierre en pantalla: avisar al cerebro para que
+    // el timeout de 20 s no cierre el panel igual.
+    doorbellEnded.value = false;
+    reportDoorbellPanelState(true, true);
+};
+
+const onDoorbellCallEnded = () => {
+    // La llamada terminó: NO cerrar directo. Fina pregunta por voz si se
+    // cierra la ventana; acá se muestra la misma pregunta con botones.
+    if (showDoorbell.value) doorbellEnded.value = true;
+};
+
+const onDoorbellConnectionFailed = () => {
+    // La negociación calló vencida sin conectar (p.ej. "Llamando en
+    // progreso..." a los 50 s): el streamer de Fina anda, lo que falta es
+    // el canal de Tuya. Mostrar el motivo honesto en el panel.
+    if (!showDoorbell.value) return;
+    doorbellConnFailed.value = true;
+    finaState.value.process = t("ui_doorbell_conn_failed", "La llamada no llegó a conectarse con el timbre. Sin video en vivo.");
+};
+
 const hideDoorbellPanel = () => {
     clearDoorbellTimer();
     showDoorbell.value = false;
+    doorbellEnded.value = false;
+    doorbellConnFailed.value = false;
     doorbellPayload.value = {};
     doorbellStreamSrc.value = "";
     doorbellSnapshotSrc.value = "";
     streamUrl.value = "";
+};
+
+const closeDoorbellPanel = () => {
+    hideDoorbellPanel();
+    reportDoorbellPanelState(false);
+    finaState.value.process = t("sys_ready_short", "SISTEMA LISTO");
 };
 
 // Panel único para timbres IP genéricos (snapshot/stream por la API local) y
@@ -1673,11 +1715,14 @@ const openDoorbellPanel = (payload = {}) => {
     const p = (payload && typeof payload === 'object') ? payload : {};
     if (!p.source && (p.snapshot_endpoint || p.stream_endpoint)) p.source = 'generic';
     doorbellPayload.value = p;
+    doorbellEnded.value = false;
+    doorbellConnFailed.value = false;
     clearDoorbellTimer();
     doorbellStreamSrc.value = "";
     doorbellSnapshotSrc.value = "";
     streamUrl.value = "";
     showDoorbell.value = true;
+    reportDoorbellPanelState(true);
 
     if (p.source === 'generic' || p.snapshot_endpoint || p.stream_endpoint) {
         finaState.value.process = p.manual
@@ -1725,8 +1770,7 @@ const hangUp = async () => {
     } catch (error) {
         console.error("Error colgando:", error);
     } finally {
-        hideDoorbellPanel();
-        finaState.value.process = t("sys_ready_short", "SISTEMA LISTO");
+        closeDoorbellPanel();
     }
 };
 
@@ -2598,6 +2642,22 @@ onMounted(() => {
                 if (s.uptime) systemStats.value.uptime = s.uptime;
             }
 
+            // Contador regresivo de vistas en vivo del timbre (badge del panel)
+            if (data.doorbell_preview && typeof data.doorbell_preview === 'object' && typeof data.doorbell_preview.attempts === 'number') {
+                doorbellPreview.value = data.doorbell_preview;
+            }
+
+            // Conexión fallida del timbre (contador persistente: no depende de
+            // que el pending_command de un solo slot no sea tapado por el hangup)
+            if (typeof data.doorbell_conn_failed_seq === 'number') {
+                if (lastDoorbellConnFailedSeq === null) {
+                    lastDoorbellConnFailedSeq = data.doorbell_conn_failed_seq;
+                } else if (data.doorbell_conn_failed_seq !== lastDoorbellConnFailedSeq) {
+                    lastDoorbellConnFailedSeq = data.doorbell_conn_failed_seq;
+                    onDoorbellConnectionFailed();
+                }
+            }
+
             // Command Bridge
             if (data.pending_command) {
                 const cmd = data.pending_command;
@@ -2605,9 +2665,14 @@ onMounted(() => {
                 if (cmd.name === 'doorbell-ring') {
                     openDoorbellPanel(cmd.payload || {});
                 }
-                if (cmd.name === 'doorbell-hangup' || cmd.name === 'doorbell-close-window') {
-                    hideDoorbellPanel();
-                    finaState.value.process = t("sys_ready_short", "SISTEMA LISTO");
+                if (cmd.name === 'doorbell-hangup') {
+                    onDoorbellCallEnded();
+                }
+                if (cmd.name === 'doorbell-connection-failed') {
+                    onDoorbellConnectionFailed();
+                }
+                if (cmd.name === 'doorbell-close-window') {
+                    closeDoorbellPanel();
                 }
             }
             window.pollErrors = 0;
@@ -2660,9 +2725,12 @@ onMounted(() => {
                 }
             } else if (data.name === 'doorbell-ring' || (data.type === 'event' && data.name === 'doorbell-ring')) {
                 openDoorbellPanel(data.payload || {});
-            } else if (data.name === 'doorbell-hangup' || (data.type === 'event' && data.name === 'doorbell-hangup') || data.name === 'doorbell-close-window') {
-                hideDoorbellPanel();
-                finaState.value.process = t("sys_ready_short", "SISTEMA LISTO");
+            } else if (data.name === 'doorbell-hangup' || (data.type === 'event' && data.name === 'doorbell-hangup')) {
+                onDoorbellCallEnded();
+            } else if (data.name === 'doorbell-connection-failed' || (data.type === 'event' && data.name === 'doorbell-connection-failed')) {
+                onDoorbellConnectionFailed();
+            } else if (data.name === 'doorbell-close-window' || (data.type === 'event' && data.name === 'doorbell-close-window')) {
+                closeDoorbellPanel();
             }
         } catch (e) { console.error("Event error:", e); }
     });
@@ -5264,6 +5332,30 @@ const selectFolder = async (settingKey) => {
                             </button>
                         </div>
 
+                        <!-- PREGUNTA DE CIERRE TRAS COLGAR (Fina también la hace por voz) -->
+                        <div v-if="doorbellConnFailed && !doorbellEnded"
+                            class="w-full max-w-[420px] flex items-center gap-3 mb-4 px-4 py-3 rounded-2xl bg-red-950/90 border border-red-500/50 shadow-xl animate-in fade-in">
+                            <i class="fa-solid fa-triangle-exclamation text-red-400 text-sm shrink-0"></i>
+                            <span class="text-[11px] font-black text-red-200 uppercase tracking-wider leading-tight">{{ t('ui_doorbell_conn_failed', 'La llamada no llegó a conectarse con el timbre. Sin video en vivo.') }}</span>
+                        </div>
+
+                        <div v-if="doorbellPreview && showDoorbell"
+                            class="w-full max-w-[420px] flex items-center justify-center gap-2 mb-4 px-4 py-2 rounded-full bg-slate-900/80 border border-slate-600/50 animate-in fade-in">
+                            <i class="fa-solid fa-video text-cyan-400 text-[11px]"></i>
+                            <span class="text-[11px] font-black text-slate-300 uppercase tracking-wider leading-tight">{{ t('ui_doorbell_previews_today', 'Vistas en vivo hoy: {n} · restantes est.: ~{r}').replace('{n}', doorbellPreview.attempts).replace('{r}', doorbellPreview.remaining_est) }}</span>
+                        </div>
+
+                        <div v-if="doorbellEnded"
+                            class="w-full max-w-[420px] flex items-center justify-between gap-3 mb-4 px-4 py-3 rounded-2xl bg-slate-900/90 border border-cyan-500/40 shadow-xl animate-in fade-in">
+                            <span class="text-[11px] font-black text-white uppercase tracking-wider leading-tight">{{ t('ui_doorbell_ended_question', 'La llamada terminó. ¿Cierro esta ventana?') }}</span>
+                            <div class="flex gap-2 shrink-0">
+                                <button @click="closeDoorbellPanel"
+                                    class="px-4 py-2 rounded-xl bg-cyan-500 text-[#020617] text-[11px] font-black uppercase transition-all active:scale-95">{{ t('ui_doorbell_yes_close', 'Sí, cerrar') }}</button>
+                                <button @click="declineDoorbellClose"
+                                    class="px-4 py-2 rounded-xl bg-slate-700 text-white text-[11px] font-black uppercase transition-all active:scale-95">{{ t('ui_doorbell_no_keep', 'No, dejar') }}</button>
+                            </div>
+                        </div>
+
                         <!-- VIDEO ENTERO (SIN ESPACIOS VACÍOS - FULL FILL) -->
                         <div
                             class="w-[450px] h-[720px] bg-black rounded-[50px] border-2 border-cyan-500/50 shadow-[0_0_80px_rgba(34,211,238,0.25)] overflow-hidden relative animate-in zoom-in-95 duration-500">
@@ -5281,8 +5373,7 @@ const selectFolder = async (settingKey) => {
                                 class="w-full h-full flex flex-col items-center justify-center gap-6 bg-slate-950">
                                 <i class="fa-solid fa-spinner fa-spin text-5xl text-cyan-500"></i>
                                 <span
-                                    class="text-[12px] font-black text-slate-500 uppercase tracking-widest animate-pulse">Iniciando
-                                    Enlace...</span>
+                                    class="text-[12px] font-black text-slate-500 uppercase tracking-widest animate-pulse">{{ t('ui_doorbell_connecting', 'Conectando con el timbre…') }}</span>
                             </div>
                         </div>
 

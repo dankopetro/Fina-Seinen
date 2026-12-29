@@ -727,9 +727,16 @@ def _voice_engine_worker():
     # Estrategia: 1. Assets empaquetados, 2. Local, 3. PATH
     piper_path = None
     potential_locations = [
-        # Ruta REAL donde Tauri/deb instala el sidecar
+        # Ruta REAL donde Tauri/deb instala el sidecar (productName "Fina Seinen")
+        "/usr/lib/Fina Seinen/binaries/piper-x86_64-unknown-linux-gnu",
+        "/usr/lib/Fina Seinen/binaries/piper",
+        "/usr/lib/Fina Seinen/_up_/binaries/piper-x86_64-unknown-linux-gnu",
+        "/usr/lib/Fina Seinen/_up_/binaries/piper",
+        # Compatibilidad con nombres en minúsculas de instalaciones previas/AppImage
         "/usr/lib/fina-seinen/binaries/piper-x86_64-unknown-linux-gnu",
         "/usr/lib/fina-seinen/binaries/piper",
+        "/usr/lib/fina-seinen/_up_/binaries/piper-x86_64-unknown-linux-gnu",
+        "/usr/lib/fina-seinen/_up_/binaries/piper",
         # Tauri externalBin también puede ir a /usr/bin
         "/usr/bin/piper-x86_64-unknown-linux-gnu",
         "/usr/bin/piper",
@@ -741,8 +748,8 @@ def _voice_engine_worker():
         os.path.join(SEINEN_ROOT, "piper"),
         os.path.join(os.path.dirname(SEINEN_ROOT), "binaries", "piper-x86_64-unknown-linux-gnu"),
         os.path.join(SEINEN_ROOT, "bin", "piper"),
-        "/usr/lib/fina-seinen/_up_/binaries/piper-x86_64-unknown-linux-gnu",
-        os.path.join(os.path.expanduser("~"), ".local", "bin", "piper")
+        os.path.join(os.path.expanduser("~"), ".local", "bin", "piper"),
+        os.path.join(SEINEN_ROOT, "src-tauri", "binaries", "piper-x86_64-unknown-linux-gnu")
     ]
     for loc in potential_locations:
         if os.path.exists(loc):
@@ -846,11 +853,26 @@ def _voice_engine_worker():
                     continue
 
                 safe_text = shlex.quote(clean_text)
-                # Directorio donde están las .so y espeak-ng-data de Piper (bundled con el .deb)
-                piper_libs_dir = "/usr/lib/fina-seinen/binaries/piper"
-                if not os.path.exists(piper_libs_dir):
-                    piper_libs_dir = os.path.join(os.path.dirname(piper_path), "piper") if piper_path else ""
-                espeak_data = os.path.join(piper_libs_dir, "espeak-ng-data")
+                # Directorio donde están las .so y espeak-ng-data de Piper (bundled con el .deb/.AppImage)
+                piper_libs_dir = ""
+                libs_candidates = [
+                    "/usr/lib/Fina Seinen/binaries/piper",
+                    "/usr/lib/fina-seinen/binaries/piper",
+                    "/usr/lib/Fina Seinen/_up_/binaries/piper",
+                    "/usr/lib/fina-seinen/_up_/binaries/piper",
+                    os.path.join(os.path.dirname(piper_path), "piper") if piper_path else "",
+                    os.path.dirname(piper_path) if piper_path else "",
+                    os.path.join(SEINEN_ROOT, "src-tauri", "binaries", "piper"),
+                ]
+                for cand in libs_candidates:
+                    if not cand:
+                        continue
+                    if (os.path.isfile(os.path.join(cand, "libpiper_phonemize.so.1"))
+                            or os.path.isfile(os.path.join(cand, "libpiper_phonemize.so"))
+                            or os.path.isdir(os.path.join(cand, "espeak-ng-data"))):
+                        piper_libs_dir = cand
+                        break
+                espeak_data = os.path.join(piper_libs_dir, "espeak-ng-data") if piper_libs_dir else ""
 
                 # 1) Piper persistente (modelo cargado una vez); 2) fallback por frase
                 gen_success = _piper_synthesize_persistent(
@@ -1340,15 +1362,17 @@ def sleep_now(model, detect_intent_func=None, answer_consumer=None):
             # entrar al conversation loop y atenderlo (estilo Alexa, de Fina Ergen).
             if intent not in (None, "wake_up"):
                 speak(get_idiom("welcome"), model)
-                return
+                return audio
             if intent == "wake_up" or "fina" in audio.lower():
+                # Devolver el texto para que el bucle decida si trae comando
+                # en el mismo enunciado ("fina qué hora es", de Fina Ergen).
                 speak(get_idiom("welcome"), model)
-                return
+                return audio
             
             # Fallback por palabra clave si falla el clasificador o no se provee
             if "fina" in audio.lower():
                 speak(get_idiom("welcome"), model)
-                return
+                return audio
 
 # --- EMAIL ---
 def get_date_n_days_ago(n=7): 

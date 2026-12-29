@@ -111,6 +111,7 @@ import requests
 import asyncio
 import subprocess
 import threading
+from typing import Any, Dict, List, Optional, Tuple
 
 # Asegurar que el CWD es el directorio del script para encontrar config.py, etc.
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
@@ -155,7 +156,7 @@ config, CONFIG_FOUND = load_config()
 
 # --- DIAGNÓSTICO INICIAL ---
 import getpass
-print(f"🧠 Cerebro de Fina Iniciado... (V0.1.22 ({time.strftime('%d/%m/%Y %H:%M')}))", flush=True)
+print(f"🧠 Cerebro de Fina Iniciado... (V0.1.23 ({time.strftime('%d/%m/%Y %H:%M')}))", flush=True)
 print(f"👤 Corriendo como: {getpass.getuser()}", flush=True)
 if os.getuid() == 0:
     print("⚠️  [ADVERTENCIA] Fina está siendo ejecutada como ROOT.", flush=True)
@@ -183,6 +184,346 @@ def speak(text, model=None, sink=None, wait=True):
         time.sleep(0.05)
     except Exception as e:
         print(f"Error en voz: {e}")
+
+# --- Panel del timbre: pregunta de cierre tras colgar ---
+# Al terminar una llamada, si el panel del timbre sigue abierto en la UI,
+# Fina pregunta por voz "¿Cierro la ventana del timbre?". Sí -> cierra.
+# No -> queda abierta. Sin respuesta en 20 s -> se cierra sola anunciándolo.
+# El panel también se puede cerrar con click en COLGAR/CERRAR o con el
+# comando de voz "cierra ventana del timbre" (intent close_doorbell_window).
+_doorbell_close_lock = threading.Lock()
+_doorbell_close_pending_until: float = 0.0
+_doorbell_close_timer = None
+_doorbell_last_ask_ts: float = 0.0
+_doorbell_last_preview_quota_ts: float = 0.0
+_doorbell_grace_until: float = 0.0  # ventana sin wake-word tras colgar (ver/cerrar timbre)
+_DOORBELL_CLOSE_TIMEOUT_S: float = 20.0
+
+
+def _clear_doorbell_close_pending() -> None:
+    global _doorbell_close_pending_until
+    with _doorbell_close_lock:
+        _doorbell_close_pending_until = 0.0
+
+
+def _set_doorbell_grace() -> None:
+    """Abre la ventana de gracia (40 s) para ver/cerrar el timbre sin wake word."""
+    global _doorbell_grace_until
+    with _doorbell_close_lock:
+        _doorbell_grace_until = time.time() + 40
+
+
+def _doorbell_grace_active() -> bool:
+    with _doorbell_close_lock:
+        return time.time() < _doorbell_grace_until
+
+
+def _doorbell_bypass_wake(intent: str) -> bool:
+    """True si el intent del timbre puede ejecutarse sin wake word.
+
+    Cubre la ventana de gracia post-llamada (40 s) y todo el tiempo que el
+    panel del timbre siga abierto en la UI (mirando video sin apuro).
+    """
+    if intent not in ("show_doorbell_stream", "close_doorbell_liveview", "close_doorbell_window"):
+        return False
+    if _doorbell_grace_active():
+        return True
+    return _doorbell_panel_is_open()
+
+
+def _run_doorbell_plugin_hook(hook: str, extra_args: Optional[List[str]] = None) -> bool:
+    """Ejecuta un hook genérico declarado en plugin.yaml (liveview_script, etc.).
+
+    El core no conoce rutas ni tecnologías del plugin: solo el contrato
+    ``doorbell`` del manifiesto.
+    """
+    try:
+        import doorbell_manager as _dm
+        res = _dm.run_plugin_hook(hook, extra_args or [])
+        if isinstance(res, dict) and res.get("started"):
+            logger.info(f"🚪 Hook de timbre '{hook}' lanzado por {res.get('plugin') or 'plugin'}")
+            return True
+        logger.info(f"🚪 Hook de timbre '{hook}' no disponible: {(res or {}).get('detail', '')}")
+        return False
+    except Exception as e:
+        logger.error(f"Error ejecutando hook de timbre '{hook}': {e}")
+        return False
+
+
+def _launch_liveview() -> None:
+    """Lanza la vista en vivo del timbre usando el hook liveview_script."""
+    fail = i18n("msg_doorbell_live_asleep", "La cámara del timbre está dormida. Tocá el timbre primero.")
+    _run_doorbell_plugin_hook("liveview_script", ["--liveview", fail])
+
+
+def _launch_liveview_close() -> None:
+    """Lanza el cierre de la vista en vivo del timbre (hook liveview_script)."""
+    _run_doorbell_plugin_hook("liveview_script", ["--liveview-close"])
+
+
+def _show_doorbell_stream_intent(voice_model=None) -> None:
+    """Ver la cámara del timbre: panel genérico IP o vista en vivo de plugin."""
+    generic = False
+    try:
+        import doorbell_manager as _dm
+        generic = any(bool(d.get("enabled", True)) for d in _dm.list_devices())
+    except Exception:
+        generic = False
+    if not generic:
+        fail = i18n("msg_doorbell_live_asleep", "La cámara del timbre está dormida. Tocá el timbre primero.")
+        if _run_doorbell_plugin_hook("liveview_script", ["--liveview", fail]):
+            send_ui_command("doorbell-ring", {})
+            speak(i18n("msg_doorbell_live_showing", "Mostrando la cámara del timbre."), voice_model)
+            return
+    msg = show_doorbell_stream(voice_model)
+    if msg:
+        speak(msg, voice_model)
+
+
+def _handle_doorbell_grace_intent(intent: str, voice_model=None) -> None:
+    """Ejecuta un intent de vista del timbre (también usado sin wake word en gracia).
+
+    "Salí de la cámara" (genérico) queda reservado para las cámaras IP de la grilla.
+    """
+    if intent == "show_doorbell_stream":
+        # Mirar la cámara = respuesta implícita: que el timer no cierre el panel.
+        _clear_doorbell_close_pending()
+        _show_doorbell_stream_intent(voice_model)
+    elif intent == "close_doorbell_liveview":
+        _clear_doorbell_close_pending()
+        _launch_liveview_close()
+        send_ui_command("doorbell-close-window", {})
+        speak(i18n("msg_doorbell_live_closed", "Cerrando la vista en vivo del timbre."), voice_model)
+    elif intent == "close_doorbell_window":
+        _clear_doorbell_close_pending()
+        # También salir de la vista en vivo si estaba abierta (si no, no hace nada)
+        _launch_liveview_close()
+        if _doorbell_panel_is_open():
+            _close_doorbell_window(announce=True)
+        else:
+            speak(i18n("msg_doorbell_window_closed", "La ventana del timbre no está abierta."), voice_model)
+
+
+def _next_doorbell_seq(seen: Dict[str, Any], name: str, value: Any) -> bool:
+    """True si la secuencia del evento cambió desde la última lectura.
+
+    La primera lectura solo fija la línea base (no dispara por eventos
+    viejos al arrancar el watcher).
+    """
+    if value is None:
+        return False
+    if seen.get(name) is None:
+        seen[name] = value
+        return False
+    if value != seen[name]:
+        seen[name] = value
+        return True
+    return False
+
+
+def _doorbell_panel_state() -> Dict[str, Any]:
+    """Estado del panel del timbre sin consumir pending_command de la UI."""
+    try:
+        r = requests.get("http://127.0.0.1:18000/api/doorbell-panel-state", timeout=1.5)
+        data = r.json()
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _doorbell_panel_is_open() -> bool:
+    """Consulta el estado del panel sin consumir pending_command de la UI."""
+    return bool(_doorbell_panel_state().get("doorbell_panel_open"))
+
+
+def _close_doorbell_window(announce: bool = True) -> None:
+    send_ui_command("doorbell-close-window", {})
+    if announce:
+        speak(i18n("msg_doorbell_close_done", "Cerrando la ventana del timbre."))
+
+
+def _doorbell_close_timeout(token: float) -> None:
+    global _doorbell_close_pending_until
+    with _doorbell_close_lock:
+        if _doorbell_close_pending_until != token:
+            return
+        _doorbell_close_pending_until = 0.0
+    # Re-chequeo al vencer: el usuario pudo tocar "No, dejar" en pantalla
+    # (declined) o cerrar el panel por click (ya no está abierto).
+    state: Dict[str, Any] = _doorbell_panel_state()
+    if state.get("doorbell_close_declined"):
+        logger.info("🚪 El usuario rechazó el cierre en pantalla: el panel queda abierto.")
+        return
+    if not state.get("doorbell_panel_open"):
+        logger.info("🚪 El panel ya estaba cerrado al vencer el timeout: no se cierra nada.")
+        return
+    logger.info("🚪 Sin respuesta a la pregunta del panel del timbre: cerrando automáticamente.")
+    _close_doorbell_window(announce=True)
+
+
+def _on_doorbell_hangup_event(payload=None) -> None:
+    """Listener de doorbell-hangup: pregunta si cerrar el panel (si está abierto)."""
+    global _doorbell_close_pending_until, _doorbell_close_timer, _doorbell_last_ask_ts
+    # Dedupe y RESERVA antes de hablar: el evento puede llegar por stdout y
+    # por el watcher casi a la vez, y speak() bloquea segundos — si la
+    # reserva fuera después de hablar, la segunda llegada no vería nada
+    # pendiente y Fina repetiría la pregunta.
+    now_ts: float = time.time()
+    with _doorbell_close_lock:
+        if _doorbell_close_pending_until > now_ts or (now_ts - _doorbell_last_ask_ts) < 10:
+            logger.info("🚪 doorbell-hangup duplicado (ya se preguntó): se ignora.")
+            return
+        token: float = now_ts + _DOORBELL_CLOSE_TIMEOUT_S
+        _doorbell_close_pending_until = token
+        _doorbell_last_ask_ts = now_ts
+    _set_doorbell_grace()
+    if not _doorbell_panel_is_open():
+        logger.info("🚪 doorbell-hangup: panel del timbre cerrado, no se pregunta.")
+        _clear_doorbell_close_pending()
+        return
+    logger.info("🚪 doorbell-hangup: panel del timbre abierto, preguntando por voz si se cierra.")
+    with _doorbell_close_lock:
+        if _doorbell_close_timer is not None:
+            _doorbell_close_timer.cancel()
+        _doorbell_close_timer = threading.Timer(
+            _DOORBELL_CLOSE_TIMEOUT_S, _doorbell_close_timeout, args=(token,)
+        )
+        _doorbell_close_timer.daemon = True
+        _doorbell_close_timer.start()
+    speak(i18n("msg_doorbell_close_question", "La llamada terminó. ¿Cierro la ventana del timbre?"))
+
+
+def _on_preview_quota_event(payload=None) -> None:
+    """Listener de doorbell-preview-quota: aviso hablado localizado del cupo diario de vistas."""
+    global _doorbell_last_preview_quota_ts
+    now_ts: float = time.time()
+    with _doorbell_close_lock:
+        if (now_ts - _doorbell_last_preview_quota_ts) < 10:
+            logger.info("🚪 doorbell-preview-quota duplicado (ya se avisó): se ignora.")
+            return
+        _doorbell_last_preview_quota_ts = now_ts
+    logger.info("🚪 doorbell-preview-quota: avisando el limite de vistas en vivo por hoy.")
+    speak(i18n("msg_doorbell_preview_quota", "Alcanzaste por hoy el límite estimado de vistas en vivo del timbre."))
+
+
+def _norm_doorbell_answer(text: str) -> str:
+    import unicodedata
+
+    t = unicodedata.normalize("NFKD", (text or "").lower())
+    # Solo diacríticos latinos (U+0300–036F): NFKD + quitar combinantes dañaba
+    # el dakuten japonés (じ→し). Las letras CJK quedan intactas.
+    t = "".join(c for c in t if not (0x0300 <= ord(c) <= 0x036F))
+    t = unicodedata.normalize("NFC", t)  # recompone dakuten (じ) antes del regex
+    t = re.sub(r"[^\w]+", " ", t, flags=re.UNICODE)
+    return re.sub(r"\s+", " ", t).strip()
+
+
+_DOORBELL_YES_BY_LANG: Dict[str, Any] = {
+    "es": {"si", "claro", "por supuesto", "adelante", "dale", "vale", "seguro", "afirmativo", "esta bien", "si por favor", "cierrala", "cierralo", "cerrala", "cerralo", "cierra", "cierra la", "cierra eso"},
+    "en": {"yes", "yeah", "sure", "ok", "okay", "of course", "please do", "close it", "close", "go ahead"},
+    "fr": {"oui", "bien sur", "d accord", "allez", "ferme", "ferme la", "ferme le", "volontiers"},
+    "de": {"ja", "genau", "klar", "naturlich", "schließen", "schliessen", "schließ", "mach zu"},
+    "ja": {"はい", "うん", "もちろん", "閉じて", "閉める", "お願い", "おねがい"},
+    "zh": {"是", "好的", "关闭", "关掉", "可以", "好"},
+    "pt": {"sim", "claro", "pode fechar", "fecha", "isso mesmo", "por favor"},
+}
+_DOORBELL_NO_BY_LANG: Dict[str, Any] = {
+    "es": {"no", "no cierres", "no la cierres", "no lo cierres", "dejalo", "dejalo abierto", "dejalo asi", "dejela", "dejela abierta", "no gracias"},
+    "en": {"no", "dont close", "don t close", "leave it", "keep it open", "no thanks"},
+    "fr": {"non", "ne ferme pas", "laisse", "laisser ouvert", "non merci"},
+    "de": {"nein", "nicht schließen", "nicht schliessen", "lass es offen", "offen lassen", "nein danke"},
+    "ja": {"いいえ", "閉じないで", "開けたまま", "そのまま"},
+    "zh": {"不", "不要关闭", "保持打开", "不用了"},
+    "pt": {"nao", "nao feche", "deixa aberto", "manter aberto", "nao obrigado"},
+}
+
+
+def _doorbell_answer_sets(lang: str) -> Tuple[Any, Any]:
+    """Sets sí/no del idioma activo más el resto (respuestas en cualquier idioma valen)."""
+    yes: Any = set(_DOORBELL_YES_BY_LANG.get(lang, set()))
+    no: Any = set(_DOORBELL_NO_BY_LANG.get(lang, set()))
+    for _s in _DOORBELL_YES_BY_LANG.values():
+        yes |= _s
+    for _s in _DOORBELL_NO_BY_LANG.values():
+        no |= _s
+    return yes, no
+
+
+def _consume_doorbell_close_pending(command_text: str, intent: Optional[str] = None) -> bool:
+    """Resuelve la pregunta de cierre del panel con lo que el usuario dijo.
+
+    True si había pregunta pendiente y la respuesta la cerró/dejó abierta
+    (el llamador debe seguir escuchando). Si dijo otra cosa (ruido, TV,
+    eco de la propia pregunta), la pregunta SIGUE pendiente hasta su
+    timeout de 20 s, que la resuelve solo.
+    """
+    global _doorbell_close_pending_until
+    with _doorbell_close_lock:
+        token: float = _doorbell_close_pending_until
+        active: bool = token > time.time()
+    if not active:
+        return False
+
+    t: str = _norm_doorbell_answer(command_text)
+    # Eco de la propia pregunta: el micrófono suele escuchar el TTS de Fina.
+    if "cierro" in t and ("ventana" in t or "llamada" in t):
+        logger.info(f"🚪 Eco de la pregunta de cierre ignorado (sigue pendiente): {command_text!r}")
+        return True
+    yes_set, no_set = _doorbell_answer_sets(get_sys_lang())
+    tokens: List[str] = t.split()
+    answer: Optional[str] = None
+    if intent in ("no", "negative") or any(tok in no_set for tok in tokens) or t.startswith("no ") or "no cierr" in t:
+        answer = "no"
+    elif (
+        intent == "yes"
+        or any(tok in yes_set for tok in tokens)
+        or t.startswith("si ")
+        or t.startswith("yes")
+        or "cierra" in t
+        or "cerra" in t
+        or "close" in t
+        or "ferme" in t
+        or "schließ" in t
+        or "schliess" in t
+    ):
+        answer = "yes"
+
+    logger.info(f"🚪 Respuesta a la pregunta de cierre: {command_text!r} -> {answer or 'otra (sigue pendiente)'}")
+    if answer is None:
+        # Otra cosa: NO cancelar. La pregunta vive hasta su timeout (20 s).
+        return False
+
+    with _doorbell_close_lock:
+        if _doorbell_close_pending_until == token:
+            _doorbell_close_pending_until = 0.0
+
+    if answer == "yes":
+        _close_doorbell_window(announce=True)
+        return True
+    if answer == "no":
+        speak(i18n("msg_doorbell_close_declined", "Dejo la ventana del timbre abierta."))
+        # Bonus: con el panel abierto y el timbre aún despierto, mostrar la vista en vivo.
+        _launch_liveview()
+        return True
+    return False
+
+
+def _doorbell_close_pending_active() -> bool:
+    with _doorbell_close_lock:
+        return _doorbell_close_pending_until > time.time()
+
+
+def _consume_doorbell_answer_for_sleep(text: str, intent: Optional[str] = None) -> bool:
+    """Consume para sleep_now: True solo si resolvió la pregunta (sí/no).
+
+    El eco de la propia pregunta devuelve True en _consume (para tragarlo
+    en los bucles normales) pero acá NO debe despertar a Fina: si la
+    pregunta sigue pendiente, era eco -> seguir durmiendo.
+    """
+    if not _consume_doorbell_close_pending(text, intent):
+        return False
+    return not _doorbell_close_pending_active()
+
 
 # Las variables EMAIL, MISTRAL, etc. ya usan el get_unified_config importado de utils
 
@@ -297,7 +638,7 @@ async def resolve_contact_proactive(query, contacts, voice_model, model_for_list
     return None, None
 
 # --- Metadata del Sistema ---
-FINA_VERSION = "Fina Seinen v0.1.22"
+FINA_VERSION = "Fina Seinen v0.1.23"
 FINA_AUTHOR = "Dankopetro"
 FINA_CREATED = "el 04 de Marzo de 2026 a las 12:15"
 # Permitir que los plugins del market detecten el flavor (los timbres con app
@@ -634,6 +975,43 @@ async def main():
                     ready_ac.set()
                 
                 plugin_integration.register_event_listener("ac-status-update", handle_ac_update)
+                # Panel del timbre: al colgar, preguntar si cerrar la ventana
+                plugin_integration.register_event_listener("doorbell-hangup", _on_doorbell_hangup_event)
+                plugin_integration.register_event_listener("doorbell-preview-quota", _on_preview_quota_event)
+
+                # Watcher por API: deriva los eventos del timbre a la integración
+                # aunque el monitor no sea hijo de plugin_manager (su stdout
+                # no llega hasta acá).
+                def doorbell_event_watcher():
+                    seen_seqs: Dict[str, Any] = {"doorbell-ring": None, "doorbell-hangup": None, "doorbell-connection-failed": None, "doorbell-preview-quota": None}
+                    seq_keys = {"doorbell-ring": "doorbell_ring_seq", "doorbell-hangup": "doorbell_hangup_seq", "doorbell-connection-failed": "doorbell_conn_failed_seq", "doorbell-preview-quota": "doorbell_preview_quota_seq"}
+                    prev_declined: bool = False
+                    while True:
+                        time.sleep(1.0)
+                        try:
+                            _r = requests.get("http://127.0.0.1:18000/api/doorbell-panel-state", timeout=1.5)
+                            _data = _r.json()
+                        except Exception:
+                            continue
+                        for _ev_name, _seq_key in seq_keys.items():
+                            if _next_doorbell_seq(seen_seqs, _ev_name, _data.get(_seq_key)):
+                                logger.info(f"🚪 Watcher API: evento {_ev_name} detectado, derivando a la integración.")
+                                try:
+                                    plugin_integration._handle_plugin_event(
+                                        "Doorbell", {"type": "event", "name": _ev_name, "payload": {}}
+                                    )
+                                except Exception as _e:
+                                    logger.error(f"Error en watcher de doorbell ({_ev_name}): {_e}")
+                        # Bonus simétrico al "no" por voz: si rechazó el cierre en pantalla
+                        # durante la gracia, abrir la vista en vivo automáticamente.
+                        _declined_now: bool = bool(_data.get("doorbell_close_declined"))
+                        if _declined_now and not prev_declined and _data.get("doorbell_panel_open") and _doorbell_grace_active():
+                            logger.info("🚪 Watcher API: 'No, dejar' en pantalla durante la gracia; abriendo vista en vivo.")
+                            _launch_liveview()
+                        prev_declined = _declined_now
+
+                threading.Thread(target=doorbell_event_watcher, daemon=True, name="doorbell-watcher").start()
+                logger.info("🚪 Watcher de eventos del timbre por API iniciado")
                 
                 # Forzar actualización inicial
                 def ac_boot_update():
@@ -748,6 +1126,15 @@ async def main():
             except:
                 intent, confidence = detect_intent(command)
             
+            # Respuesta a la pregunta del panel del timbre (sin wake word)
+            if _consume_doorbell_close_pending(command, intent):
+                continue
+
+            # Gracia post-timbre: ver/cerrar el timbre sin wake word mientras
+            # dure la ventana post-llamada o el panel siga abierto.
+            if _doorbell_bypass_wake(intent):
+                _handle_doorbell_grace_intent(intent, selected_voice_model)
+                continue
             
             # Wake + comando en un enunciado (estilo Alexa, de Fina Ergen):
             # "Fina, ¿qué hora es?" → ejecuta directo sin "Esperando Comando..."
@@ -805,7 +1192,11 @@ async def main():
                 response = listen(model, language=sys_lang)
                 if response:
                     intent_response, _ = detect_intent(response.lower())
-                    if intent_response == "yes":
+                    # Respuesta a la pregunta del timbre si sonó durante el alta:
+                    # se consume acá y no se dispara el briefing de noticias.
+                    if _consume_doorbell_close_pending(response, intent_response):
+                        pass
+                    elif intent_response == "yes":
                         update_ui_state("idle", i18n("ui_system_ready_diga_fina", "SISTEMA LISTO. Diga Fina."))
                         update_ui_state("speaking", i18n("ui_preparing_news", "Preparando noticias..."))
                         # Usar la nueva función robusta
@@ -867,6 +1258,22 @@ async def main():
             
             # Fina ahora DIRÁ el modismo de procesamiento para que el usuario sepa que está trabajando
             commandFinal = command.lower()
+
+            # Respuesta a la pregunta del panel del timbre, antes del "Procesando..."
+            if _consume_doorbell_close_pending(command):
+                continue
+
+            # Detectar intent antes del "Procesando..." y de los intents de plugin
+            try:
+                intent, confidence = detect_intent(commandFinal)
+            except Exception:
+                intent, confidence = None, 0.0
+
+            # Ventana/vista del timbre: solo UI/vista en vivo, nunca cuelga la llamada
+            if intent in ("close_doorbell_window", "close_doorbell_liveview"):
+                _handle_doorbell_grace_intent(intent, selected_voice_model)
+                continue
+
             thinking_msg = utils.get_idiom("thinking", "Procesando...")
             if len(commandFinal) > 4:
                 # Lo ponemos en la cola sin bloquear para que la detección de intent siga en paralelo
@@ -904,8 +1311,6 @@ async def main():
             elif any(p in commandFinal.lower() for p in ["desconectate", "desconéctate", "apagar sistema", "apagar todo"]):
                 intent = "exit_fina"
                 confidence = 1.0
-            else:
-                intent, confidence = detect_intent(commandFinal)
             print("Intent:", intent)
 
             # Fragmentos sueltos sí/no: descartar en silencio (de Fina Ergen).
@@ -1034,7 +1439,16 @@ async def main():
                 continue
             elif intent == "sleep":
                 # Dormir ahora no requiere autenticación según pedido del usuario
-                sleep_now(selected_voice_model, detect_intent_func=detect_intent)
+                _woke_text = sleep_now(
+                    selected_voice_model,
+                    detect_intent_func=detect_intent,
+                    answer_consumer=_consume_doorbell_answer_for_sleep,
+                )
+                if _woke_text:
+                    _ci, _cc, _ct = _wake_content(str(_woke_text).lower())
+                    if _ci is not None:
+                        queued_command = _ct
+                        logger.info(f"⚡ Wake desde sueño con comando directo: {_ct!r} ({_ci})")
                 continue
 
             elif intent == "train_voice":
@@ -1096,6 +1510,15 @@ async def main():
                         send_ui_command("doorbell-hangup", {"source": "generic"})
                 except Exception as e:
                     logger.error(f"Error colgado timbre: {e}")
+
+            elif intent == "close_doorbell_window":
+                # Solo la ventana de la UI: NO cuelga la llamada (para eso está hangup_doorbell)
+                logger.info(f"🚪 Comando cerrar ventana del timbre: panel_open={_doorbell_panel_is_open()}")
+                _handle_doorbell_grace_intent("close_doorbell_window", selected_voice_model)
+
+            elif intent == "close_doorbell_liveview":
+                # Salir de la vista en vivo del timbre y cerrar el panel (misma lógica que la gracia).
+                _handle_doorbell_grace_intent("close_doorbell_liveview", selected_voice_model)
             
             elif intent == "pause_music":
                 pause_music(selected_voice_model)
@@ -1677,9 +2100,7 @@ async def main():
                 if _msg:
                     speak(_msg, selected_voice_model)
             elif intent == "show_doorbell_stream":
-                _msg = show_doorbell_stream(selected_voice_model)
-                if _msg:
-                    speak(_msg, selected_voice_model)
+                _handle_doorbell_grace_intent("show_doorbell_stream", selected_voice_model)
             
             elif intent == "tv_set_channel":
                 # 1. Buscar número directo (Prioridad)

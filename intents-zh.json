@@ -105,7 +105,10 @@
     "空调 现在",
     "我想 空调 谢谢"
   ],
-  "hangup_doorbell": [],
+  "hangup_doorbell": [
+    "挂断门铃通话",
+    "结束门铃通话"
+  ],
   "play_music": [
     "麻烦 播放音乐",
     "助手 播放音乐",
@@ -407,7 +410,9 @@
     "帮忙 show doorbell camera 请"
   ],
   "show_doorbell_stream": [
-    "我想 show doorbell stream 一下"
+    "让我看一下门铃",
+    "打开门铃摄像头",
+    "显示门铃"
   ],
   "tv_set_channel": [
     "我想 tv set channel 请"
@@ -469,5 +474,17 @@
   ],
   "deco_set_input": [
     "助手 deco set input"
+  ],
+  "close_doorbell_window": [
+    "关闭门铃窗口",
+    "关掉门铃窗口",
+    "关闭窗口"
+  ],
+  "close_doorbell_liveview": [
+    "关闭门铃摄像头",
+    "关掉门铃画面",
+    "关闭门铃实时画面",
+    "关闭门铃相机",
+    "结束门铃直播"
   ]
 }

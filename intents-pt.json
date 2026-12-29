@@ -70,7 +70,9 @@
     "apaga el aire"
   ],
   "hangup_doorbell": [
-    "cuelga el timbre"
+    "cuelga el timbre",
+    "desliga a campainha",
+    "encerrar a chamada"
   ],
   "play_music": [
     "¿Puedes reproducir música?"
@@ -337,7 +339,10 @@
     "ver foto del timbre"
   ],
   "show_doorbell_stream": [
-    "ver video del timbre"
+    "mostra-me a campainha",
+    "mostrar a campainha",
+    "abre a câmera da porta",
+    "ver o timbre"
   ],
   "tv_set_channel": [
     "pon el canal"
@@ -399,5 +404,18 @@
   "deco_exit_app": [
     "volver a ver decovisión"
   ],
-  "deco_set_input": []
+  "deco_set_input": [],
+  "close_doorbell_window": [
+    "fecha a janela da campainha",
+    "fechar a janela do timbre",
+    "fecha a campainha"
+  ],
+  "close_doorbell_liveview": [
+    "fecha a câmera da campainha",
+    "fechar a câmera do timbre",
+    "desligar a vista da campainha",
+    "fechar a câmera da campainha",
+    "desliga a câmera da campainha",
+    "fecha a vista da campainha"
+  ]
 }

@@ -10,6 +10,17 @@ A partir de las versiones `v3.5.x`, en la página de **Releases** encontrarás d
 
 ---
 
+## [v0.1.23] - 2026-12-28 (Ventana de cierre del timbre + voz Piper en plugin M8)
+
+- **Pregunta de cierre del timbre** (portado de Fina Ergen al core genérico): al recibir `doorbell-hangup` con el panel abierto, Fina pregunta por voz "La llamada terminó. ¿Cierro la ventana del timbre?". Sí cierra el panel; No lo deja abierto y lanza la vista en vivo si el plugin declara `liveview_script`; sin respuesta en 20 s se cierra solo. El "No, dejar" del panel también se respeta y la ventana de gracia de 40 s permite ver/cerrar el timbre sin wake word.
+- **UI del timbre**: tarjetas de conexión fallida (`doorbell-connection-failed`), contador de vistas en vivo (`doorbell-preview-state`) y pregunta de cierre con botones **Sí, cerrar** / **No, dejar**; la UI publica el estado del panel (`doorbell_panel_open`/`doorbell_close_declined`) y consume las nuevas secuencias.
+- **API**: `StateUpdate` acepta POSTs parciales (`status` opcional) y se agrega `GET /api/doorbell-panel-state` sin consumir `pending_command`; `/api/command` y `/api/doorbells/{id}/ring` incrementan las secuencias de eventos del timbre (`ring`, `hangup`, `conn_failed`, `preview_quota`).
+- **Eventos de plugins**: la integración ya no duplica comandos UI para `doorbell-ring`/`doorbell-hangup`, aplica mute de arranque y dedupe de 10 s para el aviso hablado, y el watcher de `main.py` deriva eventos por API.
+- **Idiomas e intents**: se completan las claves de timbre en los 7 idiomas (`lang.json`) y se agregan/amplían los intents `close_doorbell_window`, `close_doorbell_liveview`, `show_doorbell_stream` y `hangup_doorbell` (`intents-*.json`).
+- **Voz del timbre en Seinen**: `utils.py` prioriza los binarios/librerías de Piper instalados en `/usr/lib/Fina Seinen/binaries/...`; el plugin M8 v3.6.1 sintetiza con módulo `piper` o binario y reproduce en el sink `FinaVoice`.
+
+---
+
 ## [v0.1.22] - 2026-12-28 (Core liviano de timbres IP genéricos)
 
 - **Nuevo `doorbell_manager.py`**: configuración local `~/.config/Fina/doorbells.json` (contraseñas guardadas con permisos 600 y nunca devueltas por la API), descubrimiento pasivo (ONVIF WS-Discovery, SSDP y tabla ARP) y activo opt-in (sondeo TCP de la subred `/24`), matchers de plugins instalados por OUI/puertos y snapshot/stream proxy local con credenciales del dispositivo.

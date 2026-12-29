@@ -9,6 +9,7 @@ import logging
 import threading
 import socket
 import re
+import time
 from typing import Dict, Optional, Callable
 try:
     from plugin_manager import PluginManager # type: ignore
@@ -33,7 +34,14 @@ class FinaPluginIntegration:
         self.event_listeners: Dict[str, list] = {}
         self.stop_event = threading.Event()
         self.udp_thread: Optional[threading.Thread] = None
-        
+
+        # Defensa del timbre: silenciar los primeros segundos del arranque
+        # (Android/Tuya publica notificaciones de servicio) y deduplicar eventos.
+        self._started_at: float = time.time()
+        self._doorbell_startup_mute: float = 60.0
+        self._doorbell_dedupe_window: float = 10.0
+        self._last_doorbell_ring_ts: float = 0.0
+
         logger.info("Integración de plugins inicializada")
         
         # Iniciar servidor UDP para eventos de plugins (IoT, Sensores, etc)
@@ -207,29 +215,33 @@ class FinaPluginIntegration:
                             pass
             
             elif event_name == 'doorbell-ring':
-                # Timbre detectado (evento de plugin o webhook IP genérico).
-                # El payload enriquecido permite que la UI sepa si mostrar un
-                # snapshot, un stream o el panel clásico del plugin.
+                # Timbre detectado: ignorar avisos durante el arranque y duplicados.
+                # La UI se abre vía /api/command (monitor/webhook) o send_ui_command
+                # del core; acá solo se anuncia por voz y se notifica a listeners.
                 if not isinstance(payload, dict):
                     payload = {"message": str(payload)}
                 payload = dict(payload)
                 payload.setdefault("source", plugin_name)
-                self.speak("Alguien está en la puerta")
+                now: float = time.time()
+                if now - self._started_at < self._doorbell_startup_mute:
+                    logger.info("🔕 Aviso de timbre ignorado durante el arranque")
+                    return
+                if (now - self._last_doorbell_ring_ts) < self._doorbell_dedupe_window:
+                    logger.info("🔕 Aviso de timbre duplicado ignorado")
+                    return
+                self._last_doorbell_ring_ts = now
+                try:
+                    from utils import i18n as _i18n
+                    _announce = _i18n("msg_doorbell_someone", "Alguien está en la puerta")
+                except Exception:
+                    _announce = "Alguien está en la puerta"
+                self.speak(_announce)
                 logger.info("🔔 Timbre detectado")
-                try:
-                    from utils import send_ui_command
-                    send_ui_command("doorbell-ring", payload)
-                except Exception:
-                    pass
-            
+
             elif event_name == 'doorbell-hangup':
-                # Timbre colgado
+                # Timbre colgado: la UI recibe el comando por /api/command y los
+                # listeners (main.py) deciden si preguntar el cierre del panel.
                 logger.info("Timbre colgado")
-                try:
-                    from utils import send_ui_command
-                    send_ui_command("doorbell-hangup", payload if isinstance(payload, dict) else {})
-                except Exception:
-                    pass
             
             # Notificar a listeners registrados
             if isinstance(event_name, str):

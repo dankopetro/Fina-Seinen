@@ -1,19 +1,83 @@
 {
-  "scan_iot": ["scan network", "find devices", "search for smart home", "who is connected", "network scan"],
-  "robot_clean": ["vacuum the floor", "start cleaning", "robot start cleaning", "clean the house"],
-  "lights_on": ["turn on lights", "lights on", "switch on the lamp"],
-  "lights_off": ["turn off lights", "lights off", "switch off everything"],
-  "lock_door": ["lock the door", "lock entry", "secure house"],
-  "unlock_door": ["unlock the door", "open door", "unlock entrance"],
-  "check_lock_status": ["is the door locked?", "check door status"],
-  "start_washing_machine": ["start laundry", "start washing machine", "wash clothes"],
-  "open_blinds": ["open blinds", "raise curtains", "open windows"],
-  "close_blinds": ["close blinds", "lower curtains", "close windows"],
-  "start_watering": ["water the garden", "start irrigation", "water plants"],
-  "check_solar_production": ["how much solar power?", "solar production", "solar panel status"],
-  "check_solar_battery": ["solar battery status", "how much energy stored?", "home battery"],
-  "fridge_status": ["fridge status", "fridge temperature", "check refrigerator"],
-  "fridge_inventory": ["what is missing in the fridge?", "what do I need to buy?", "shopping list from fridge", "missing items in refrigerator", "create grocery list"],
+  "scan_iot": [
+    "scan network",
+    "find devices",
+    "search for smart home",
+    "who is connected",
+    "network scan"
+  ],
+  "robot_clean": [
+    "vacuum the floor",
+    "start cleaning",
+    "robot start cleaning",
+    "clean the house"
+  ],
+  "lights_on": [
+    "turn on lights",
+    "lights on",
+    "switch on the lamp"
+  ],
+  "lights_off": [
+    "turn off lights",
+    "lights off",
+    "switch off everything"
+  ],
+  "lock_door": [
+    "lock the door",
+    "lock entry",
+    "secure house"
+  ],
+  "unlock_door": [
+    "unlock the door",
+    "open door",
+    "unlock entrance"
+  ],
+  "check_lock_status": [
+    "is the door locked?",
+    "check door status"
+  ],
+  "start_washing_machine": [
+    "start laundry",
+    "start washing machine",
+    "wash clothes"
+  ],
+  "open_blinds": [
+    "open blinds",
+    "raise curtains",
+    "open windows"
+  ],
+  "close_blinds": [
+    "close blinds",
+    "lower curtains",
+    "close windows"
+  ],
+  "start_watering": [
+    "water the garden",
+    "start irrigation",
+    "water plants"
+  ],
+  "check_solar_production": [
+    "how much solar power?",
+    "solar production",
+    "solar panel status"
+  ],
+  "check_solar_battery": [
+    "solar battery status",
+    "how much energy stored?",
+    "home battery"
+  ],
+  "fridge_status": [
+    "fridge status",
+    "fridge temperature",
+    "check refrigerator"
+  ],
+  "fridge_inventory": [
+    "what is missing in the fridge?",
+    "what do I need to buy?",
+    "shopping list from fridge",
+    "missing items in refrigerator",
+    "create grocery list"
+  ],
   "about": [
     "about fina please",
     "please about fina",
@@ -1793,7 +1857,10 @@
     "could you show doorbell stream",
     "show doorbell stream thanks",
     "could you show doorbell stream for me",
-    "hey show doorbell stream"
+    "hey show doorbell stream",
+    "show me the doorbell",
+    "show the doorbell camera",
+    "open the doorbell camera"
   ],
   "tv_set_channel": [
     "now tv set channel",
@@ -2323,5 +2390,20 @@
     "could you decoder set input",
     "can you decoder set input please",
     "can you decoder set input for me"
+  ],
+  "close_doorbell_window": [
+    "close the doorbell window",
+    "close doorbell window",
+    "close the doorbell panel"
+  ],
+  "close_doorbell_liveview": [
+    "close the doorbell camera",
+    "close the doorbell live view",
+    "turn off the doorbell camera view",
+    "exit the doorbell camera",
+    "close the doorbell camera view",
+    "close doorbell view",
+    "shut the doorbell camera",
+    "turn off the doorbell camera"
   ]
 }

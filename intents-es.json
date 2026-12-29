@@ -2389,7 +2389,13 @@
   ],
   "show_doorbell_stream": [
     "ver video del timbre",
-    "muéstrame el video del timbre"
+    "muéstrame el video del timbre",
+    "mostrame el timbre",
+    "mostrar el timbre",
+    "abrí el timbre",
+    "mostrá la cámara del timbre",
+    "ver la cámara del timbre",
+    "mostrame la cámara del timbre"
   ],
   "tv_set_channel": [
     "pon telefe en la televisión",
@@ -2584,5 +2590,29 @@
     "cambia la señal del decovisión",
     "ajustar entrada del deco",
     "cambiar fuente del decovisión"
+  ],
+  "close_doorbell_window": [
+    "cierra la ventana del timbre",
+    "cerrá la ventana del timbre",
+    "cerra la ventana del timbre",
+    "cierra ventana del timbre",
+    "cerrar la ventana del timbre",
+    "cierra el panel del timbre",
+    "cerrá el panel del timbre",
+    "quita la ventana del timbre"
+  ],
+  "close_doorbell_liveview": [
+    "cerrá la cámara del timbre",
+    "cerrar la cámara del timbre",
+    "apagá la cámara del timbre",
+    "cerrá la vista del timbre",
+    "apagar la vista del timbre",
+    "cierra la cámara del timbre",
+    "cierra la vista del timbre",
+    "apaga la cámara del timbre",
+    "cerrar la vista en vivo del timbre",
+    "cierra ventana del timbre",
+    "cerrá timbre",
+    "cierra timbre"
   ]
 }

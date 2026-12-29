@@ -101,7 +101,10 @@
     "エアコン て",
     "ください エアコン て"
   ],
-  "hangup_doorbell": [],
+  "hangup_doorbell": [
+    "ドアベルの通話を切って",
+    "通話を終了して"
+  ],
   "play_music": [
     "して 音楽を再生",
     "ください 音楽を再生 てね",
@@ -398,7 +401,9 @@
     "アシスタント show doorbell camera"
   ],
   "show_doorbell_stream": [
-    "ください show doorbell stream てね"
+    "ドアベルを見せて",
+    "玄関のカメラを見せて",
+    "ドアベルカメラを開いて"
   ],
   "tv_set_channel": [
     "ください tv set channel て"
@@ -460,5 +465,15 @@
   ],
   "deco_set_input": [
     "アシスタント deco set input"
+  ],
+  "close_doorbell_window": [
+    "ドアベルのウィンドウを閉じて",
+    "ウィンドウを閉じて",
+    "ドアベルを閉じて"
+  ],
+  "close_doorbell_liveview": [
+    "ドアベルのカメラを閉じて",
+    "ドアベルカメラを終了して",
+    "ドアベルのライブビューを閉じて"
   ]
 }

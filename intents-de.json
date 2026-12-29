@@ -113,7 +113,11 @@
     "ich möchte klimaanlage bitte",
     "system klimaanlage"
   ],
-  "hangup_doorbell": [],
+  "hangup_doorbell": [
+    "lege mit der Türklingel auf",
+    "Türklingel auflegen",
+    "Anruf beenden"
+  ],
   "play_music": [
     "kannst du musik spielen bitte",
     "ich möchte musik spielen",
@@ -421,7 +425,10 @@
     "ich möchte show doorbell camera bitte"
   ],
   "show_doorbell_stream": [
-    "jetzt show doorbell stream"
+    "zeige mir die Türklingel",
+    "zeige die Kamera an der Tür",
+    "Türklingel anzeigen",
+    "öffne die Türklingelkamera"
   ],
   "tv_set_channel": [
     "kannst du tv set channel für mich"
@@ -711,5 +718,16 @@
     "kannst du Dekoder set input für mich",
     "bitte Dekoder set input für mich",
     "bitte Dekoder set input bitte"
+  ],
+  "close_doorbell_window": [
+    "schließe das Fenster der Türklingel",
+    "Türklingelfenster schließen",
+    "schließ das Türklingelfenster"
+  ],
+  "close_doorbell_liveview": [
+    "schließe die Türklingelkamera",
+    "Türklingelkamera schließen",
+    "schalte die Türklingelkamera aus",
+    "schließe die Liveansicht der Türklingel"
   ]
 }

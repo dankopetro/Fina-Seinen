@@ -113,7 +113,11 @@
     "s'il te plaît climatisation maintenant",
     "peux-tu climatisation s'il te plaît"
   ],
-  "hangup_doorbell": [],
+  "hangup_doorbell": [
+    "raccroche la sonnette",
+    "termine l'appel du timbre",
+    "raccrocher"
+  ],
   "play_music": [
     "je veux jouer de la musique s'il te plaît",
     "assistant jouer de la musique",
@@ -434,7 +438,10 @@
     "peux-tu show doorbell camera s'il te plaît"
   ],
   "show_doorbell_stream": [
-    "peux-tu show doorbell stream s'il te plaît"
+    "montre-moi la sonnette",
+    "montre la caméra de la porte",
+    "voir la sonnette",
+    "ouvre la caméra de la porte"
   ],
   "tv_set_channel": [
     "peux-tu tv set channel pour moi"
@@ -724,5 +731,16 @@
     "je veux décodeur set input s'il te plaît",
     "s'il te plaît décodeur set input",
     "pourrais-tu décodeur set input"
+  ],
+  "close_doorbell_window": [
+    "ferme la fenêtre de la sonnette",
+    "fermer la fenêtre du timbre",
+    "ferme la sonnette"
+  ],
+  "close_doorbell_liveview": [
+    "ferme la caméra de la sonnette",
+    "fermer la caméra de la porte",
+    "éteins la vue de la sonnette",
+    "ferme la vue de la sonnette"
   ]
 }
