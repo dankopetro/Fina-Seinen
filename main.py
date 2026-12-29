@@ -155,7 +155,7 @@ config, CONFIG_FOUND = load_config()
 
 # --- DIAGNÓSTICO INICIAL ---
 import getpass
-print(f"🧠 Cerebro de Fina Iniciado... (V0.1.21 ({time.strftime('%d/%m/%Y %H:%M')}))", flush=True)
+print(f"🧠 Cerebro de Fina Iniciado... (V0.1.22 ({time.strftime('%d/%m/%Y %H:%M')}))", flush=True)
 print(f"👤 Corriendo como: {getpass.getuser()}", flush=True)
 if os.getuid() == 0:
     print("⚠️  [ADVERTENCIA] Fina está siendo ejecutada como ROOT.", flush=True)
@@ -297,9 +297,12 @@ async def resolve_contact_proactive(query, contacts, voice_model, model_for_list
     return None, None
 
 # --- Metadata del Sistema ---
-FINA_VERSION = "Fina Seinen v0.1.21"
+FINA_VERSION = "Fina Seinen v0.1.22"
 FINA_AUTHOR = "Dankopetro"
 FINA_CREATED = "el 04 de Marzo de 2026 a las 12:15"
+# Permitir que los plugins del market detecten el flavor (los timbres con app
+# no auto-inician Waydroid en Seinen; en Ergen conservan su arranque legado).
+os.environ.setdefault("FINA_FLAVOR", "seinen")
 
 # Get the project root directory
 PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -675,39 +678,9 @@ async def main():
                     time.sleep(1.0)
             except: pass
                 
-            # 6. Check de Arranque de Android (Waydroid/Weston) para Timbre
-            try:
-                import psutil, subprocess
-                m8_active = False
-                if plugin_integration:
-                    m8_active = any(p.get('name') == 'M8' for p in plugin_integration.get_loaded_plugins())
-                
-                if m8_active:
-                    print("🤖 Sistema de Timbre detectado. Sincronizando arranque de Android...", flush=True)
-                    waydroid_start = time.time()
-                    waydroid_msgs = [
-                        "Iniciando Virtualización Android...",
-                        "Conectando con el núcleo (ADB)...",
-                        "Despertando sistema de Timbre...",
-                        "Cargando escritorio Android...",
-                        "Aguardando estabilidad de UI..."
-                    ]
-                    
-                    while time.time() - waydroid_start < 60: # Max 60 segundos para no colgarse
-                        current_msg = waydroid_msgs[int((time.time() - waydroid_start) // 5) % len(waydroid_msgs)]
-                        update_ui_state("idle", current_msg)
-                        
-                        try:
-                            waydroid_ip = get_unified_config("WAYDROID_IP") or "127.0.0.1"
-                            # ADB connect y check de boot síncrono para el loop
-                            res = subprocess.run(f"adb connect {waydroid_ip}:5555 >/dev/null 2>&1; adb shell getprop sys.boot_completed", shell=True, capture_output=True, text=True, timeout=2.0)
-                            if "1" in res.stdout:
-                                update_ui_state("idle", "¡Android Listo!")
-                                print("✅ Android (Timbre) operativo.", flush=True)
-                                break
-                        except: pass
-                        time.sleep(2)
-            except: pass
+            # 6. Los runtimes de timbres con app (Waydroid/ADB) pertenecen al
+            # plugin del market y se inicializan desde su propio setup/monitor;
+            # el core no arranca Android ni conoce marcas/modelos.
 
             update_ui_state("idle", "Sintonizando voz natural...")
             time.sleep(0.5) # Reducido de 2.0s
@@ -1113,7 +1086,14 @@ async def main():
             elif intent == "hangup_doorbell":
                 speak(i18n("msg_doorbell_hangup", "Cortando comunicación con el timbre..."), selected_voice_model)
                 try:
-                    subprocess.run(["python3", os.path.join(PROJECT_ROOT, "scripts", "hangup_doorbell.py")], check=False)
+                    handled = False
+                    if plugin_integration:
+                        handled = plugin_integration.run_doorbell_hook("hangup_script")
+                    if handled:
+                        pass
+                    else:
+                        # Timbre IP genérico: cerrar el panel de la UI.
+                        send_ui_command("doorbell-hangup", {"source": "generic"})
                 except Exception as e:
                     logger.error(f"Error colgado timbre: {e}")
             
@@ -1689,11 +1669,17 @@ async def main():
                 target_input = commandFinal.replace("pon el", "").replace("pon la", "").replace("cambia a la entrada", "").replace("entrada", "").strip()
                 tv_set_input_cmd(target_input, selected_voice_model)
             elif intent == "check_doorbell":
-                get_doorbell_status_cmd(selected_voice_model)
+                _msg = get_doorbell_status_cmd(selected_voice_model)
+                if _msg:
+                    speak(_msg, selected_voice_model)
             elif intent == "show_doorbell_camera":
-                show_doorbell_image(selected_voice_model)
+                _msg = show_doorbell_image(selected_voice_model)
+                if _msg:
+                    speak(_msg, selected_voice_model)
             elif intent == "show_doorbell_stream":
-                show_doorbell_stream(selected_voice_model)
+                _msg = show_doorbell_stream(selected_voice_model)
+                if _msg:
+                    speak(_msg, selected_voice_model)
             
             elif intent == "tv_set_channel":
                 # 1. Buscar número directo (Prioridad)

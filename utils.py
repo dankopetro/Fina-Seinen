@@ -2935,34 +2935,41 @@ def run_schedule_loop(speak_func=None, *args, **kwargs):
         time.sleep(20)
 
 
-def get_doorbell_status_cmd(*args, **kwargs): 
-    # Intentamos verificar si la IP del timbre está en línea
-    ip = get_unified_config("DOORBELL_IP", "0.0.0.0")
-    if ip == "0.0.0.0": return "Sistema de timbre no configurado aún."
-    
+def get_doorbell_status_cmd(*args, **kwargs):
+    """Estado de los timbres IP genéricos configurados (liviano, sin plugins)."""
     try:
-        # Ping rápido (1 paquete, 1s timeout)
-        res = subprocess.run(["ping", "-c", "1", "-W", "1", ip], capture_output=True)
-        if res.returncode == 0:
-            return "El timbre está conectado y en línea."
-        else:
-            return "El timbre parece estar fuera de línea en este momento."
-    except:
+        import doorbell_manager as dm
+        devices = [d for d in dm.list_devices() if d.get("enabled", True)]
+        if not devices:
+            return "No hay timbres configurados. Podés agregarlos desde el panel de Timbres."
+        parts = []
+        for dev in devices[:3]:
+            status = dm.device_status(dev["id"])
+            state = "en línea" if status.get("online") else "sin respuesta"
+            parts.append(f"{dev.get('name') or 'Timbre'} ({state})")
+        return "Timbre: " + "; ".join(parts) + "."
+    except Exception:
         return "No pude verificar el estado del timbre."
 
+
+def _show_generic_doorbell(manual: bool = True):
+    try:
+        import doorbell_manager as dm
+        payload = dm.show_panel_for_device(None, manual=manual)
+        send_ui_command("doorbell-ring", payload)
+        return f"Mostrando timbre {payload.get('name') or ''}.".strip()
+    except Exception as e:
+        if "No hay timbres" in str(e):
+            return "No hay timbres configurados. Podés agregarlos desde el panel de Timbres."
+        return "No pude abrir el timbre."
+
+
 def show_doorbell_image(*args, **kwargs): 
-    ip = get_unified_config("DOORBELL_IP", "0.0.0.0")
-    if ip == "0.0.0.0": return
-    # Intentar abrir la URL de captura (genérico MJPEG/JPG)
-    url = f"http://{ip}/capture"
-    subprocess.Popen(["xdg-open", url])
+    return _show_generic_doorbell(manual=True)
+
 
 def show_doorbell_stream(*args, **kwargs): 
-    ip = get_unified_config("DOORBELL_IP", "0.0.0.0")
-    if ip == "0.0.0.0": return
-    # Abrir stream en el navegador o VLC
-    url = f"http://{ip}/stream"
-    subprocess.Popen(["xdg-open", url])
+    return _show_generic_doorbell(manual=True)
 def play_youtube(q=""): 
     subprocess.Popen(["xdg-open", f"https://www.youtube.com/results?search_query={q}"])
     return f"Buscando {q} en YouTube..."

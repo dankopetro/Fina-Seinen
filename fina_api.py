@@ -3,6 +3,7 @@ import os
 import json
 import re
 import subprocess
+import requests
 import threading
 import time
 from typing import List, Optional, Dict
@@ -139,9 +140,9 @@ print(f"🌐 API XDG: {os.environ.get('XDG_CONFIG_HOME')}", flush=True)
 print(f"📂 API Config Dir: {CONFIG_DIR}", flush=True)
 
 try:
-    from fastapi import FastAPI, HTTPException, UploadFile, File
+    from fastapi import FastAPI, HTTPException, UploadFile, File, Body
     from fastapi.staticfiles import StaticFiles
-    from fastapi.responses import FileResponse
+    from fastapi.responses import FileResponse, Response, StreamingResponse
     from fastapi.middleware.cors import CORSMiddleware
     from pydantic import BaseModel
     import uvicorn
@@ -260,6 +261,7 @@ class StateUpdate(BaseModel):
 
 # --- Global State ---
 import utils
+import doorbell_manager as doorbells
 current_fina_state = {
     "status": "idle", 
     "intensity": 0.0, 
@@ -381,6 +383,146 @@ async def get_user_data():
         print(f"❌ Error cargando user_data: {e}", flush=True)
         return {"notes": [], "reminders": []}
 
+# --- Timbres IP genéricos (sin Waydroid/Tuya; los plugins de app viven aparte) ---
+class DoorbellDiscoverRequest(BaseModel):
+    active: bool = False
+    timeout: float = 2.0
+
+
+@app.get("/api/doorbells")
+def get_doorbells():
+    try:
+        return {
+            "devices": doorbells.list_devices(),
+            "plugins": doorbells.list_doorbell_plugins(),
+        }
+    except Exception as e:
+        print(f"❌ Error listando timbres: {e}", flush=True)
+        return {"devices": [], "plugins": [], "error": str(e)}
+
+
+@app.post("/api/doorbells")
+def save_doorbell(payload: dict = Body(...)):
+    try:
+        return {"device": doorbells.upsert_device(payload)}
+    except doorbells.DoorbellError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.delete("/api/doorbells/{device_id}")
+def delete_doorbell(device_id: str):
+    try:
+        removed = doorbells.delete_device(device_id)
+        if not removed:
+            raise HTTPException(status_code=404, detail="Timbre no encontrado")
+        return {"status": "ok", "removed": device_id}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+class DoorbellPluginHookRequest(BaseModel):
+    hook: str = "hangup_script"
+    args: Optional[List[str]] = None
+
+
+@app.post("/api/doorbells/plugins/hook")
+def call_doorbell_plugin_hook(req: DoorbellPluginHookRequest = Body(default=DoorbellPluginHookRequest())):
+    try:
+        return doorbells.run_plugin_hook(req.hook, req.args or [])
+    except doorbells.DoorbellError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/doorbells/discover")
+def discover_doorbells(req: DoorbellDiscoverRequest = Body(default=DoorbellDiscoverRequest())):
+    try:
+        return doorbells.discover(active=req.active, timeout=req.timeout)
+    except Exception as e:
+        print(f"❌ Error descubriendo timbres: {e}", flush=True)
+        return {"candidates": [], "plugins": [], "error": str(e)}
+
+
+@app.get("/api/doorbells/{device_id}/snapshot")
+def get_doorbell_snapshot(device_id: str):
+    dev = doorbells.get_device(device_id, include_secret=True)
+    if not dev:
+        raise HTTPException(status_code=404, detail="Timbre no encontrado")
+    try:
+        content, ctype = doorbells.fetch_snapshot(dev)
+    except doorbells.DoorbellError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+    return Response(content=content, media_type=ctype, headers={"Cache-Control": "no-store, max-age=0"})
+
+
+@app.get("/api/doorbells/{device_id}/stream")
+def get_doorbell_stream(device_id: str):
+    dev = doorbells.get_device(device_id, include_secret=True)
+    if not dev:
+        raise HTTPException(status_code=404, detail="Timbre no encontrado")
+    url = dev.get("stream_url") or ""
+    if not url:
+        raise HTTPException(status_code=404, detail="Este timbre no tiene stream configurado")
+    if url.lower().startswith("rtsp://"):
+        raise HTTPException(status_code=415, detail="El stream RTSP no se reproduce directo en el panel; usá snapshot o un plugin.")
+    auth = (dev.get("username", ""), dev.get("password", "")) if dev.get("username") else None
+    try:
+        upstream = requests.get(url, auth=auth, stream=True, timeout=8)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"No se pudo abrir el stream: {e}")
+    if upstream.status_code >= 400:
+        upstream.close()
+        raise HTTPException(status_code=502, detail=f"El timbre respondió HTTP {upstream.status_code}")
+
+    def iter_chunks():
+        try:
+            for chunk in upstream.iter_content(chunk_size=4096):
+                if chunk:
+                    yield chunk
+        finally:
+            upstream.close()
+
+    ctype = upstream.headers.get("Content-Type") or "multipart/x-mixed-replace"
+    return StreamingResponse(iter_chunks(), media_type=ctype, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/doorbells/{device_id}/probe")
+def probe_doorbell_snapshot(device_id: str):
+    try:
+        return doorbells.probe_snapshot(device_id)
+    except doorbells.DoorbellError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/doorbells/{device_id}/ring")
+def ring_doorbell(device_id: str, payload: dict = Body(default={})):
+    try:
+        result = doorbells.trigger_ring(device_id, manual=bool((payload or {}).get("manual", False)))
+        # Redundancia para la UI temprana: además del evento UDP al cerebro,
+        # dejamos el comando encolado en el estado que consume el frontend.
+        current_fina_state["pending_command"] = {"name": "doorbell-ring", "payload": result}
+        return {"status": "ok", "event": result}
+    except doorbells.DoorbellError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/api/doorbells/{device_id}/status")
+def doorbell_status(device_id: str):
+    try:
+        return doorbells.device_status(device_id)
+    except doorbells.DoorbellError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
 @app.get("/api/hardware")
 async def get_hardware_profile():
     """Perfil de hardware detectado (tier + recomendaciones UI/IA) para la UI."""
@@ -463,7 +605,7 @@ async def get_system_info():
         "python_path": sys.executable,
         "project_root": PROJECT_ROOT,
         "config_dir": CONFIG_DIR,
-        "version": "0.1.21"
+        "version": "0.1.22"
     }
 
 @app.post("/api/system/export")

@@ -11,6 +11,7 @@ import {
 import QRCode from 'qrcode';
 import FinaAvatar from "./components/FinaAvatar.vue";
 import WeatherModule from "./components/WeatherModule.vue";
+import DoorbellManager from "./components/DoorbellManager.vue";
 import iconAvatar from "./assets/iconoseinen.png";
 
 // --- DIAGNÓSTICO DE ERRORES FATALES ---
@@ -221,6 +222,11 @@ const activeTab = ref("dashboard");
 const audioIntensity = ref(0.2);
 const speechAnimationInterval = ref(null);
 const showDoorbell = ref(false);
+const showDoorbellManager = ref(false);
+const doorbellPayload = ref({});
+const doorbellStreamSrc = ref("");
+const doorbellSnapshotSrc = ref("");
+let doorbellSnapshotTimer = null;
 const streamUrl = ref("");
 const streamKey = ref(0);
 const heartbeatSeconds = ref(0);
@@ -232,7 +238,7 @@ const activeTvRoom = ref('Living');
 const roomList = ['Dormitorio', 'Living', 'Comedor', 'Cocina', 'Cobertizo', 'Deco'];
 const activeBioTab = ref('huella');
 const activeCameraView = ref('grid');
-const version = "Fina Seinen v0.1.21 (28/12/2026)";
+const version = "Fina Seinen v0.1.22 (28/12/2026)";
 const buildDate = "Vie 13 Mar 2026 13:30";
 
 const showOptInModal = ref(false);
@@ -1643,54 +1649,83 @@ const weatherIcon = computed(() => {
     if (code >= 801 && code <= 804) return "fa-cloud-sun"; if (code >= 701 && code <= 781) return "fa-smog"; if (code >= 500
         && code <= 531) return "fa-cloud-showers-heavy"; if (code >= 600 && code <= 622) return "fa-snowflake"; if
         (code >= 200 && code <= 232) return "fa-bolt-lightning"; return "fa-cloud";
-}); const
-    testDoorbell = async () => {
-        showDoorbell.value = true;
-        finaState.value.process = t("proc_doorbell_conn", "Conectando con el timbre...");
+});
 
-        // Lanzamiento ultrarrápido (tipo Fina Phoenix)
-        const pyPath = pythonExecutable.value;
-        const shCmd = `
-        MARKET="${projectRoot.value}/.local_lab/Fina-Plugins-Market-Working/Doorbells/Tuya/M8/monitor_seinen.py"
-        CONFIG_NEW="$HOME/.config/Fina/plugins/Doorbells/Tuya/M8/monitor_seinen.py"
-        CONFIG_OLD="$HOME/.config/Fina/plugins/doorbell/monitor_seinen.py"
-        
-        if [ -f "$CONFIG_NEW" ]; then
-            "${pyPath}" "$CONFIG_NEW" --trigger &
-        elif [ -f "$CONFIG_OLD" ]; then
-            "${pyPath}" "$CONFIG_OLD" --trigger &
-        elif [ -f "$MARKET" ]; then
-            "${pyPath}" "$MARKET" --trigger &
-        fi
-        `;
-        invoke("spawn_shell_command", { command: shCmd }).catch(e => console.error(e));
-        invoke('start_streamer').catch(() => { });
+const clearDoorbellTimer = () => {
+    if (doorbellSnapshotTimer) {
+        clearInterval(doorbellSnapshotTimer);
+        doorbellSnapshotTimer = null;
+    }
+};
 
-        setTimeout(() => {
+const hideDoorbellPanel = () => {
+    clearDoorbellTimer();
+    showDoorbell.value = false;
+    doorbellPayload.value = {};
+    doorbellStreamSrc.value = "";
+    doorbellSnapshotSrc.value = "";
+    streamUrl.value = "";
+};
+
+// Panel único para timbres IP genéricos (snapshot/stream por la API local) y
+// para plugins de app que emiten doorbell-ring sin datos de media (M8).
+const openDoorbellPanel = (payload = {}) => {
+    const p = (payload && typeof payload === 'object') ? payload : {};
+    if (!p.source && (p.snapshot_endpoint || p.stream_endpoint)) p.source = 'generic';
+    doorbellPayload.value = p;
+    clearDoorbellTimer();
+    doorbellStreamSrc.value = "";
+    doorbellSnapshotSrc.value = "";
+    streamUrl.value = "";
+    showDoorbell.value = true;
+
+    if (p.source === 'generic' || p.snapshot_endpoint || p.stream_endpoint) {
+        finaState.value.process = p.manual
+            ? t("ui_doorbell", "Timbre")
+            : t("proc_answering_door", "Atendiendo Timbre");
+        if (p.stream_endpoint) {
+            doorbellStreamSrc.value = `http://127.0.0.1:18000${p.stream_endpoint}?t=${Date.now()}`;
+        } else if (p.snapshot_endpoint) {
+            const base = `http://127.0.0.1:18000${p.snapshot_endpoint}`;
+            doorbellSnapshotSrc.value = `${base}?t=${Date.now()}`;
+            doorbellSnapshotTimer = setInterval(() => {
+                if (showDoorbell.value) doorbellSnapshotSrc.value = `${base}?t=${Date.now()}`;
+            }, 1500);
+        }
+        return;
+    }
+
+    // Plugin de app (compatibilidad M8): streamer MJPEG local en :8555
+    finaState.value.process = t("proc_answering_door", "Atendiendo Timbre");
+    invoke('start_streamer').catch(() => { });
+    setTimeout(() => {
+        if (showDoorbell.value && !doorbellStreamSrc.value && !doorbellSnapshotSrc.value) {
             streamUrl.value = "http://127.0.0.1:8555/stream.mjpg?t=" + Date.now();
             streamKey.value = Date.now();
-        }, 800);
-    };
+        }
+    }, 800);
+};
+
+const openDoorbellManager = () => {
+    showDoorbellManager.value = true;
+};
 
 const hangUp = async () => {
+    const p = doorbellPayload.value || {};
     try {
-        const pyPath = pythonExecutable.value;
-        const shCmdHangup = `
-        MARKET="${projectRoot.value}/.local_lab/Fina-Plugins-Market-Working/Doorbells/Tuya/M8/hangup_doorbell.py"
-        CONFIG="$HOME/.config/Fina/plugins/doorbell/hangup_doorbell.py"
-        if [ -f "$CONFIG" ]; then
-            "${pyPath}" "$CONFIG" &
-        elif [ -f "$MARKET" ]; then
-            "${pyPath}" "$MARKET" &
-        fi
-        `;
-        invoke("spawn_shell_command", { command: shCmdHangup }).catch(e => console.error(e));
-
-        showDoorbell.value = false;
-        finaState.value.process = t("sys_ready_short", "SISTEMA LISTO");
+        if (p.source !== 'generic') {
+            // El plugin de timbre declara su hook en plugin.yaml; el core sólo
+            // invoca el contrato genérico sin conocer rutas ni tecnologías.
+            await fetch('http://127.0.0.1:18000/api/doorbells/plugins/hook', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ hook: 'hangup_script' })
+            }).catch(() => null);
+        }
     } catch (error) {
         console.error("Error colgando:", error);
-        showDoorbell.value = false; // Cerrar igual
+    } finally {
+        hideDoorbellPanel();
         finaState.value.process = t("sys_ready_short", "SISTEMA LISTO");
     }
 };
@@ -2413,6 +2448,10 @@ const closeWindow = async () => {
     if (appWindow) await appWindow.close();
 };
 
+onUnmounted(() => {
+    clearDoorbellTimer();
+});
+
 onMounted(() => {
     // 1. UI INMEDIATA (Todo lo visual síncrono primero)
     updateClock();
@@ -2564,9 +2603,11 @@ onMounted(() => {
                 const cmd = data.pending_command;
                 if (cmd.name === 'fina-send-message') sendMobileSMS(cmd.payload.number, cmd.payload.message, cmd.payload.app);
                 if (cmd.name === 'doorbell-ring') {
-                    showDoorbell.value = true;
-                    finaState.value.process = t("proc_answering_door", "Atendiendo Timbre");
-                    invoke('start_streamer').catch(() => {});
+                    openDoorbellPanel(cmd.payload || {});
+                }
+                if (cmd.name === 'doorbell-hangup' || cmd.name === 'doorbell-close-window') {
+                    hideDoorbellPanel();
+                    finaState.value.process = t("sys_ready_short", "SISTEMA LISTO");
                 }
             }
             window.pollErrors = 0;
@@ -2618,11 +2659,9 @@ onMounted(() => {
                     if (p.intensity !== undefined) finaState.value.intensity = p.intensity;
                 }
             } else if (data.name === 'doorbell-ring' || (data.type === 'event' && data.name === 'doorbell-ring')) {
-                showDoorbell.value = true;
-                finaState.value.process = t("proc_answering_door", "Atendiendo Timbre");
-                invoke('start_streamer').catch(() => {});
-            } else if (data.name === 'doorbell-hangup' || (data.type === 'event' && data.name === 'doorbell-hangup')) {
-                showDoorbell.value = false;
+                openDoorbellPanel(data.payload || {});
+            } else if (data.name === 'doorbell-hangup' || (data.type === 'event' && data.name === 'doorbell-hangup') || data.name === 'doorbell-close-window') {
+                hideDoorbellPanel();
                 finaState.value.process = t("sys_ready_short", "SISTEMA LISTO");
             }
         } catch (e) { console.error("Event error:", e); }
@@ -3176,7 +3215,7 @@ const selectFolder = async (settingKey) => {
                                 </div>
                             </div>
 
-                            <div @click="testDoorbell"
+                            <div @click="openDoorbellManager"
                                 class="bg-slate-900/50 backdrop-blur-md p-6 rounded-[35px] border border-white/5 hover:border-cyan-500/30 transition-all cursor-pointer group flex items-center justify-between gap-4 shadow-xl">
                                 <i
                                     class="fa-solid fa-door-open text-cyan-400 text-xl w-12 h-12 flex items-center justify-center bg-cyan-500/10 rounded-2xl shadow-lg"></i>
@@ -5228,9 +5267,16 @@ const selectFolder = async (settingKey) => {
                         <!-- VIDEO ENTERO (SIN ESPACIOS VACÍOS - FULL FILL) -->
                         <div
                             class="w-[450px] h-[720px] bg-black rounded-[50px] border-2 border-cyan-500/50 shadow-[0_0_80px_rgba(34,211,238,0.25)] overflow-hidden relative animate-in zoom-in-95 duration-500">
-                            <img v-if="showDoorbell && streamUrl" :src="streamUrl"
-                                class="w-full h-full object-cover"
-                                @error="e => { e.target.src = 'http://127.0.0.1:8555/stream.mjpg?retry=' + Date.now(); }" />
+                            <img v-if="showDoorbell && (doorbellStreamSrc || streamUrl || doorbellSnapshotSrc)"
+                                :src="doorbellStreamSrc || streamUrl || doorbellSnapshotSrc"
+                                class="w-full h-full"
+                                :class="(doorbellSnapshotSrc && !doorbellStreamSrc && !streamUrl) ? 'object-contain' : 'object-cover'"
+                                @error="e => { if (streamUrl && !doorbellStreamSrc) e.target.src = 'http://127.0.0.1:8555/stream.mjpg?retry=' + Date.now(); }" />
+                            <div v-else-if="showDoorbell && doorbellPayload.source === 'generic'"
+                                class="w-full h-full flex flex-col items-center justify-center gap-4 bg-slate-950 px-8 text-center">
+                                <i class="fa-solid fa-video-slash text-4xl text-slate-600"></i>
+                                <span class="text-[11px] font-black text-slate-500 uppercase tracking-widest">Sin imagen configurada para este timbre</span>
+                            </div>
                             <div v-else
                                 class="w-full h-full flex flex-col items-center justify-center gap-6 bg-slate-950">
                                 <i class="fa-solid fa-spinner fa-spin text-5xl text-cyan-500"></i>
@@ -5911,6 +5957,7 @@ const selectFolder = async (settingKey) => {
                 </div>
             </transition>
         </main>
+            <DoorbellManager v-if="showDoorbellManager" @close="showDoorbellManager = false" @show="openDoorbellPanel" />
     </div>
 </template>
 

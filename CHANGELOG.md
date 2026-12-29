@@ -10,6 +10,16 @@ A partir de las versiones `v3.5.x`, en la página de **Releases** encontrarás d
 
 ---
 
+## [v0.1.22] - 2026-12-28 (Core liviano de timbres IP genéricos)
+
+- **Nuevo `doorbell_manager.py`**: configuración local `~/.config/Fina/doorbells.json` (contraseñas guardadas con permisos 600 y nunca devueltas por la API), descubrimiento pasivo (ONVIF WS-Discovery, SSDP y tabla ARP) y activo opt-in (sondeo TCP de la subred `/24`), matchers de plugins instalados por OUI/puertos y snapshot/stream proxy local con credenciales del dispositivo.
+- **API REST**: `GET/POST /api/doorbells`, `DELETE /api/doorbells/{id}`, `POST /api/doorbells/discover`, `GET /api/doorbells/{id}/snapshot`, `GET /api/doorbells/{id}/stream`, `POST /api/doorbells/{id}/probe`, `POST /api/doorbells/{id}/ring` (webhook local que emite `doorbell-ring` por UDP 13333 + estado UI) y `GET /api/doorbells/{id}/status`.
+- **Panel de Timbres en la UI** (`DoorbellManager.vue`): lista de configurados, búsqueda pasiva/activa, alta/edición manual con IP/URLs/usuario/clave, prueba de snapshot, simulación de toque, eliminación y estado del runtime de plugins de timbre con app.
+- **Eventos y voz**: `doorbell-ring`/`doorbell-hangup` enriquecidos llegan a la UI y disparan un único aviso hablado; el overlay acepta snapshot/stream genérico o el streamer del plugin. Comandos de voz de timbre ahora responden y el colgado usa hooks declarados por plugins (`hangup_script`) o cierra el panel genérico.
+- **Arranque sin Android en el core**: se elimina el hack de auto-arranque Waydroid/M8 de `main.py`; el plugin del market gestiona su propio runtime (ADB físico o Waydroid) con detección y setup opt-in. La UI invoca hooks genéricos declarados en `plugin.yaml` (`POST /api/doorbells/plugins/hook`) en vez de rutas hardcodeadas al colgar. Se expone `FINA_FLAVOR=seinen` para que el plugin no auto-inicie Waydroid en Seinen y conserve el comportamiento legado en Ergen.
+
+---
+
 ## [v0.1.21] - 2026-12-28 (Fix clasificador: sinónimos/conjugaciones ES)
 
 - **TF-IDF con normalización de sinónimos y conjugaciones** (`encender/prender`, `tele/tv/televisión`, `apagar`): corrige que "encendé la tele" diera `None` (0.53) en v0.1.14+. Ahora `encendé la tele` → `turn_on_tv` (0.82), `prendé la tele` → `turn_on_tv`, `prende el aire` → `ac_control`, etc.

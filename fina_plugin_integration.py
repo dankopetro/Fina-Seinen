@@ -207,13 +207,29 @@ class FinaPluginIntegration:
                             pass
             
             elif event_name == 'doorbell-ring':
-                # Timbre detectado
+                # Timbre detectado (evento de plugin o webhook IP genérico).
+                # El payload enriquecido permite que la UI sepa si mostrar un
+                # snapshot, un stream o el panel clásico del plugin.
+                if not isinstance(payload, dict):
+                    payload = {"message": str(payload)}
+                payload = dict(payload)
+                payload.setdefault("source", plugin_name)
                 self.speak("Alguien está en la puerta")
                 logger.info("🔔 Timbre detectado")
+                try:
+                    from utils import send_ui_command
+                    send_ui_command("doorbell-ring", payload)
+                except Exception:
+                    pass
             
             elif event_name == 'doorbell-hangup':
                 # Timbre colgado
                 logger.info("Timbre colgado")
+                try:
+                    from utils import send_ui_command
+                    send_ui_command("doorbell-hangup", payload if isinstance(payload, dict) else {})
+                except Exception:
+                    pass
             
             # Notificar a listeners registrados
             if isinstance(event_name, str):
@@ -331,6 +347,27 @@ class FinaPluginIntegration:
     def get_loaded_plugins(self) -> list:
         """Retorna lista de plugins cargados"""
         return self.plugin_manager.list_plugins()
+
+    def run_doorbell_hook(self, hook: str, extra_args: str = "") -> bool:
+        """Ejecuta un hook declarado por un plugin de timbre en ``plugin.yaml``.
+
+        Los plugins de timbres con app declaran sus propios scripts (colgar,
+        vista en vivo, etc.). El core solo conoce el contrato genérico y no
+        necesita saber si por detrás usan Waydroid, ADB u otra tecnología.
+        """
+        for plugin_name, config in self.plugin_manager.loaded_plugins.items():
+            doorbell_cfg = config.get("doorbell")
+            if not isinstance(doorbell_cfg, dict):
+                continue
+            script = str(doorbell_cfg.get(hook) or "").strip()
+            if not script:
+                continue
+            action = f"{script} {extra_args}".strip()
+            ok = self.plugin_manager.execute_plugin_action(plugin_name, action)
+            if ok:
+                logger.info(f"🚪 Hook de timbre '{hook}' lanzado por {plugin_name}: {action}")
+                return True
+        return False
     
     def cleanup(self):
         """Limpia recursos de plugins"""
