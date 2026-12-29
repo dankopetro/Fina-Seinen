@@ -1757,43 +1757,6 @@ async def perform_ac_control(m, command):
         print(f"Error ejecutando clima.py: {e}")
         speak("Hubo un error al intentar controlar el aire acondicionado.", m)
 
-def _wake_deco_for_cec(delay=4):
-    """Respaldo HDMI-CEC: si la TV no despertó por ADB/WoL, encender el deco
-    conectado por HDMI (el firmware TCL despierta con el tráfico CEC del deco;
-    verificado en laboratorio: deco power_on -> TV despierta ~8-17 s después)."""
-    def _worker():
-        time.sleep(delay)
-        try:
-            tv_ips = []
-            try:
-                with open(SETTINGS_PATH, "r", encoding="utf-8") as f:
-                    for tv in (json.load(f).get("tvs") or []):
-                        if tv.get("enabled", True) and tv.get("ip"):
-                            tv_ips.append(tv["ip"])
-            except Exception:
-                pass
-            for ip in tv_ips:
-                s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-                s.settimeout(1.0)
-                try:
-                    s.connect((str(ip), 5555))
-                    return  # La TV ya está encendida (ADB disponible)
-                except Exception:
-                    pass
-                finally:
-                    try:
-                        s.close()
-                    except Exception:
-                        pass
-            deco = _get_deco_plugin()
-            if deco:
-                logger.info("📺 TV no responde por ADB; encendiendo deco para despertar por HDMI-CEC")
-                deco.handle_intent("deco_on", "enciende el decodificador")
-        except Exception as e:
-            logger.debug(f"Respaldo CEC no aplicado: {e}")
-    threading.Thread(target=_worker, daemon=True).start()
-
-
 def turn_on_tv(m, command=""):
     if not _check_tv_deps(m): return
     plugin = _get_tv_plugin(m)
@@ -1806,8 +1769,6 @@ def turn_on_tv(m, command=""):
         response = plugin.handle_intent("tv_on", cmd_text)
         if response:
              speak(response, m)
-        # Respaldo HDMI-CEC si la TV no se pudo despertar por ADB/WoL
-        _wake_deco_for_cec()
     except Exception as e:
         print(f"Error en turn_on_tv con plugin: {e}")
         speak("Hubo un error al intentar encender la televisión.", m)

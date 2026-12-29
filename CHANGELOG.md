@@ -10,10 +10,16 @@ A partir de las versiones `v3.5.x`, en la página de **Releases** encontrarás d
 
 ---
 
+## [v0.1.20] - 2026-12-28 (Respaldo CEC movido al plugin del market)
+
+- Se revierte del core el respaldo HDMI-CEC añadido en v0.1.19: la lógica de encendido de TV pertenece al plugin del market, no a Fina.
+- Publicado en `Fina-Plugins-Market` → **plugin Fina TV Manager v1.1.1** (`TVs/TCL/tcl32s60a/tv_on.py`): si ADB/WoL no despiertan la TV, enciende el deco conectado por HDMI y la TV despierta por CEC.
+
+---
+
 ## [v0.1.19] - 2026-12-28 (Encendido de TV por respaldo HDMI-CEC)
 
-- **`turn_on_tv` con respaldo CEC**: al pedir encender la TV, si tras ADB/WoL la TV no responde (caso TCL en apagado profundo: ADB cerrado), se enciende automáticamente el deco conectado por HDMI para que el firmware de la TV despierte con el tráfico CEC (verificado en laboratorio: la TV TCL se despierta ~8-17 s después de encender el Telecentro; queda registrado en logcat como `Send power key to wakeup android!!!` / wakeup reason 4).
-- Completa el hueco conocido de "nunca podía encender la TV sola" cuando no hay CEC desde otro dispositivo.
+- (Movido al market en v0.1.20) Respaldo CEC añadido inicialmente en `turn_on_tv`; ahora vive en el plugin del market.
 
 ---
 
