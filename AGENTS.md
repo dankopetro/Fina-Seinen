@@ -53,18 +53,38 @@ El sistema corre dividido en tres capas coordinadas:
 
 ## 3. Estado Actual de esta Carpeta (2026)
 
-### Ya implementado (26/04/2026)
-- `productName` en [src-tauri/tauri.conf.json](src-tauri/tauri.conf.json) configurado como `"Fina-Seinen Lite"` v3.6.0 y `.deb` generado.
-- Rutas de recursos para `Fina-Seinen Lite` y `fina-seinen-lite` agregadas en `brain-x86_64-unknown-linux-gnu` y `utils.py`.
-- `resemblyzer` deshabilitado en [auth/voice_auth.py](auth/voice_auth.py) (`HAS_RESEMBLYZER = False`), manteniendo huella (`fprintd`) y contraseña.
-- Reducción de polling en [src/App.vue](src/App.vue) y [main.py](main.py), eliminación de la mayoría de `backdrop-blur`, y Vosk restringido a modelos `small`.
+> **Actualizado: 2026-12-29 — versión actual v0.1.23** (`package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, `pyproject.toml`, `fina_api.py`).
+> Historial detallado por versión: [CHANGELOG.md](CHANGELOG.md).
 
-### Deuda técnica prioritaria (a resolver para converger al núcleo universal)
-1. [intent_classifier.py](intent_classifier.py) sigue cargando `sentence-transformers` + `torch` (`paraphrase-multilingual-MiniLM-L12-v2`).
-2. [requirements.txt](requirements.txt) y [brain-x86_64-unknown-linux-gnu](src-tauri/binaries/brain-x86_64-unknown-linux-gnu) todavía verifican e instalan `torch`, `resemblyzer` y `openai-whisper`.
-3. [src/components/FinaAvatar.vue](src/components/FinaAvatar.vue) sigue corriendo Canvas a 60 FPS continuos con `createRadialGradient` por partícula, y quedan `backdrop-blur` en [src/App.vue](src/App.vue#L3323) y [src/components/WeatherModule.vue](src/components/WeatherModule.vue#L3).
-4. [utils.py](utils.py) ejecuta `piper` vía `subprocess.run(..., shell=True)` en cada frase y vuelve a loguear rescate de modelo cada vez que falta `es_MX-ald-medium.onnx`; además [main.py](main.py#L800) sigue pasando `return_audio=True` incluso sin Voice ID activo.
-5. Falta implementar el módulo detector de hardware (`hardware_profiler.py`) y el gestor limpio de modelos bajo demanda (`model_manager.py`).
+### Últimos hitos (v0.1.13 → v0.1.23)
+- **v0.1.13:** porte de mejoras de Fina Ergen (wake + comando, RNNoise, UI Groq).
+- **v0.1.14 / v0.1.21:** clasificador de intenciones **TF-IDF en Python puro + `rapidfuzz` opcional** en [intent_classifier.py](intent_classifier.py) (sin `sentence-transformers` ni `torch`), con normalización de sinónimos/conjugaciones en ES.
+- **v0.1.14:** [hardware_profiler.py](hardware_profiler.py) implementado y cableado (`/api/hardware`); la UI adapta partículas/FPS del avatar y desactiva blur según perfil.
+- **v0.1.15 / v0.1.16:** agenda y recordatorios (scheduler 20 s, calendario real `GET /api/agenda/day`, correo robusto), **Piper persistente** en memoria con fallback por frase, **RNNoise empaquetado** (`librnnoise/`).
+- **v0.1.17 / v0.1.18:** voz femenina neutra por defecto (`es_MX-claude-high` / `es_MX-ald-medium`) y runtime Piper actualizado a **`piper-tts` (piper1-gpl)**.
+- **v0.1.19 / v0.1.20:** el respaldo HDMI-CEC de encendido de TV vive en el plugin del market, no en el core.
+- **v0.1.22:** **core liviano de timbres IP** en [doorbell_manager.py](doorbell_manager.py): `~/.config/Fina/doorbells.json`, descubrimiento ONVIF/SSDP/ARP, API `/api/doorbells*`, panel `DoorbellManager.vue`, intents de timbre en 7 idiomas.
+- **v0.1.23:** cierre del timbre tras colgar (`doorbell-hangup`), `GET /api/doorbell-panel-state`, secuencias de eventos (`ring`/`hangup`/`conn_failed`/`preview_quota`), mute de arranque 60 s + dedupe 10 s, ventana de gracia 40 s y voz Piper en el plugin M8. Ver [docs/DOORBELL_INTEGRATION.md](docs/DOORBELL_INTEGRATION.md) y [docs/DOORBELL_SETUP.md](docs/DOORBELL_SETUP.md).
+
+### Otros cambios de estado
+- **Producto:** `productName` = `"Fina Seinen"`; el flavor se expone como `FINA_FLAVOR=seinen`. El arranque de Waydroid/Android ya no vive en `main.py`: lo gestiona el plugin del market.
+- **Biometría:** `resemblyzer` deshabilitado en [auth/voice_auth.py](auth/voice_auth.py) (`HAS_RESEMBLYZER = False`); se mantienen huella (`fprintd`) y contraseña PAM. La migración a `sherpa-onnx` Speaker ID sigue como objetivo.
+- **Release:** `.github/workflows/release.yml` compila solo el `.deb` con `npm run tauri:deb` (sin `linuxdeploy`) y arma el AppImage extrayendo el `.deb` con `dpkg-deb -x` + `appimagetool` (`APPIMAGE_EXTRACT_AND_RUN=1`).
+
+### Deuda técnica prioritaria (estado 2026-12-29)
+1. **`model_manager.py` aún no existe:** gestor limpio de descarga/verificación/limpieza de modelos por idioma y perfil (solo definido en [docs/PLAN_ARQUITECTURA_ADAPTATIVA.md](docs/PLAN_ARQUITECTURA_ADAPTATIVA.md), Fase 4).
+2. **Referencias legacy en el sidecar:** [requirements.txt](requirements.txt) ya no instala `torch`, `resemblyzer` ni `openai-whisper` (comentados como opcionales), pero [brain-x86_64-unknown-linux-gnu](src-tauri/binaries/brain-x86_64-unknown-linux-gnu) todavía incluye `resemblyzer` en el chequeo `import ... resemblyzer` y los textos "PyTorch / Resemblyzer" (revisar/limpiar).
+3. **`backdrop-blur`:** siguen presentes en [src/App.vue](src/App.vue) y [src/components/WeatherModule.vue](src/components/WeatherModule.vue) (`backdrop-blur-2xl` en la línea 3). En tier_0/tier_1 hay regla CSS que los apaga, pero conviene consolidarlo.
+4. **Avatar:** [src/components/FinaAvatar.vue](src/components/FinaAvatar.vue) ya acepta `targetFps` y en [src/App.vue](src/App.vue) se pasa `hwProfile.recommended_ui_fps` / `recommended_ui_particles`; sigue usando `createRadialGradient` por partícula (optimización pendiente).
+5. **Piper:** el modo persistente es el principal en [utils.py](utils.py); queda fallback por frase con `subprocess.run(..., shell=True)` y conviene revisar el log repetido de rescate de modelo.
+6. **CI:** `ruff --exit-zero` y `mypy ... || true` siguen temporales hasta limpiar deuda (ver §5.1).
+7. **Documentación/release:** `.fina_last_commit.md` está desactualizado; el borrador `crear el AppImage en gral` no está integrado. Unificar la estrategia AppImage (XZ vs zstd, `--no-appstream`, `--comp`) entre el workflow, este documento y el README.
+
+### Próximos pasos sugeridos
+1. Implementar `model_manager.py` (manifiesto por idioma/perfil, barra de progreso en UI, verificación de espacio y limpieza).
+2. Avanzar Fases 3–4 del plan maestro: VAD + wake word, STT/Voice ID con `sherpa-onnx`, SLM local opcional con `llama.cpp`.
+3. Limpiar deuda de frontend (blur/avatar) y referencias legacy del sidecar; activar CI estricto.
+4. Unificar el flujo de release AppImage y actualizar la documentación afectada.
 
 ---
 
@@ -111,7 +131,7 @@ Se dispara al crear un tag `v*` (ej: `git tag v0.1.10 && git push origin v0.1.10
 | Download Piper binary | Descarga `piper_amd64.tar.gz` v1.2.0 a `src-tauri/binaries/piper/` |
 | `npm run tauri:deb` | Compila Rust + Vue y empaqueta **solo el `.deb`** (`--bundles deb`, sin `linuxdeploy`) |
 | Extract deb → AppDir | `dpkg-deb -x *.deb $APPDIR` + `chmod 755 $APPDIR` + `AppRun`, `.desktop`, icono |
-| `appimagetool` (zstd) | Descarga `appimagetool-x86_64.AppImage` de AppImageKit y genera el AppImage con compresión **zstd** (xz no soportado en la versión actual) |
+| `appimagetool` | Descarga `appimagetool-x86_64.AppImage` y ejecuta `APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 ./appimagetool-x86_64.AppImage "$APPDIR" "$APPIMAGE_NAME"` (sin `--comp` explícito). **Pendiente unificar:** el body del release anuncia XZ y el borrador `crear el AppImage en gral` propone `--no-appstream --comp xz`, mientras la lección previa decía que `xz` no estaba soportado. |
 | Upload to Release | `softprops/action-gh-release@v2` sube el `.deb` y el `_patched_amd64.AppImage` |
 
 **Script npm `tauri:deb` en `package.json`:**
