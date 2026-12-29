@@ -1,0 +1,133 @@
+================================================================================
+GUÍA Y WORKFLOW PARA GENERAR APPIMAGE EN GITHUB ACTIONS (TAURI v2 - GENÉRICO)
+================================================================================
+
+POR QUÉ FALLA POR DEFECTO EN GITHUB ACTIONS:
+1. El empaquetador `linuxdeploy` que usa Tauri suele colgarse o fallar dentro
+   de los runners de GitHub.
+2. Los runners no siempre permiten montar FUSE normalmente al ejecutar AppImages.
+3. La validación de AppStream y la compresión por defecto suelen abortar el build.
+
+SOLUCIÓN APLICADA:
+- Pedirle a Tauri que compile SOLO `--bundles deb,rpm` (saltando AppImage).
+- Extraer el `.deb` generado con `dpkg-deb -x` dentro de un `AppDir`.
+- Crear manualmente los symlinks (`.desktop`, ícono, `.DirIcon` y `AppRun`).
+- Empaquetar con `appimagetool-x86_64.AppImage` usando:
+  * `APPIMAGE_EXTRACT_AND_RUN=1` (evita errores de FUSE en el runner)
+  * `--no-appstream` (evita fallos de validación AppStream)
+  * `--comp xz` (compresión XZ estable y ~35% más liviana)
+- Instalar `libfuse2` en el runner.
+
+--------------------------------------------------------------------------------
+ARCHIVO: .github/workflows/release.yml
+--------------------------------------------------------------------------------
+
+name: Release
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+jobs:
+  release:
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [ubuntu-24.04]
+
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libgtk-3-dev \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libjavascriptcoregtk-4.1-dev \
+            libsoup-3.0-dev \
+            rpm \
+            libfuse2
+
+      - name: Install frontend dependencies
+        run: npm install
+
+      # OPCIONAL: Si esta variante de Fina usa Piper como sidecar, descomentar:
+      # - name: Download Piper Binary (Sidecar)
+      #   run: |
+      #     mkdir -p src-tauri/binaries
+      #     if [ ! -d src-tauri/binaries/piper ]; then
+      #       wget -O piper.tar.gz https://github.com/rhasspy/piper/releases/download/v1.2.0/piper_amd64.tar.gz
+      #       tar -xzf piper.tar.gz
+      #       cp -r piper src-tauri/binaries/
+      #       chmod +x src-tauri/binaries/piper/piper
+      #       rm -rf piper piper.tar.gz
+      #     fi
+
+      - name: Build DEB & RPM with Tauri (Bypass linuxdeploy)
+        uses: tauri-apps/tauri-action@v0.5.15
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APPIMAGE_EXTRACT_AND_RUN: 1
+        with:
+          tagName: v__VERSION__
+          releaseName: "Fina v__VERSION__"
+          releaseBody: |
+            ### Fina v__VERSION__
+            Consulta el CHANGELOG del repositorio para ver los detalles de esta versión.
+          releaseDraft: false
+          prerelease: false
+          args: --bundles deb,rpm
+
+      - name: Build Patched AppImage (from Deb)
+        run: |
+          wget -q "https://github.com/AppImage/appimagekit/releases/download/continuous/appimagetool-x86_64.AppImage"
+          chmod +x appimagetool-x86_64.AppImage
+
+          VERSION=$(node -p "require('./package.json').version")
+          DEB_FILE=$(ls src-tauri/target/release/bundle/deb/*_${VERSION}_amd64.deb | head -n 1)
+          PKG_NAME=$(dpkg-deb -f "$DEB_FILE" Package)
+          APP_DIR="src-tauri/target/release/bundle/appimage/${PKG_NAME}.AppDir"
+
+          echo "Extrayendo DEB ($DEB_FILE) para bypass de linuxdeploy..."
+          mkdir -p "$APP_DIR"
+          dpkg-deb -x "$DEB_FILE" "$APP_DIR"
+
+          echo "Construyendo estructura AppDir manual..."
+          cd "$APP_DIR"
+          DESKTOP_REL=$(find usr/share/applications -maxdepth 1 -name "*.desktop" | head -n 1)
+          ICON_REL=$(find usr/share/icons -name "*.png" | sort -r | head -n 1)
+          BIN_REL=$(find usr/bin -maxdepth 1 -type f | head -n 1)
+
+          ln -sf "$DESKTOP_REL" "$(basename "$DESKTOP_REL")"
+          ln -sf "$ICON_REL" "$(basename "$ICON_REL")"
+          ln -sf "$(basename "$ICON_REL")" .DirIcon
+          ln -sf "$BIN_REL" AppRun
+          chmod +x AppRun
+          cd "$GITHUB_WORKSPACE"
+
+          OUT_NAME="${PKG_NAME}_${VERSION}_patched_amd64.AppImage"
+          echo "Generando AppImage Patched (XZ): $OUT_NAME..."
+          APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 ./appimagetool-x86_64.AppImage \
+            --no-appstream \
+            --comp xz \
+            "$APP_DIR" \
+            "$OUT_NAME"
+
+          echo "Subiendo AppImage Patcheada al Release..."
+          GH_TOKEN=${{ secrets.GITHUB_TOKEN }} gh release upload "v${VERSION}" "$OUT_NAME" --clobber
