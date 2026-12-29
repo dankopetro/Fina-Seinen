@@ -10,6 +10,13 @@ A partir de las versiones `v3.5.x`, en la página de **Releases** encontrarás d
 
 ---
 
+## [v0.1.19] - 2026-12-28 (Encendido de TV por respaldo HDMI-CEC)
+
+- **`turn_on_tv` con respaldo CEC**: al pedir encender la TV, si tras ADB/WoL la TV no responde (caso TCL en apagado profundo: ADB cerrado), se enciende automáticamente el deco conectado por HDMI para que el firmware de la TV despierte con el tráfico CEC (verificado en laboratorio: la TV TCL se despierta ~8-17 s después de encender el Telecentro; queda registrado en logcat como `Send power key to wakeup android!!!` / wakeup reason 4).
+- Completa el hueco conocido de "nunca podía encender la TV sola" cuando no hay CEC desde otro dispositivo.
+
+---
+
 ## [v0.1.18] - 2026-12-28 (Piper actualizado a piper1-gpl)
 
 - **TTS actualizado**: el runtime Piper pasa a `piper-tts` (OHF piper1-gpl, sucesor mantenido del Piper original en pausa desde 2023). El worker persistente usa `python -m piper` si el módulo está instalado, con fallback al binario empaquetado.
