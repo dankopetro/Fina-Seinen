@@ -463,7 +463,7 @@ async def get_system_info():
         "python_path": sys.executable,
         "project_root": PROJECT_ROOT,
         "config_dir": CONFIG_DIR,
-        "version": "0.1.20"
+        "version": "0.1.21"
     }
 
 @app.post("/api/system/export")

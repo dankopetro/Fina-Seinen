@@ -29,11 +29,28 @@ _postings = defaultdict(list)
 _ready = False
 
 
+# Sinónimos/conjugaciones frecuentes (especialmente voseo rioplatense y
+# variantes de imperativo) para que TF-IDF no pierda comandos como
+# "encendé la tele" frente a "enciende el televisor".
+_WORD_SYNONYMS = {
+    "enciende": "encender", "encende": "encender", "encendé": "encender",
+    "encender": "encender", "prendé": "encender", "prende": "encender",
+    "prender": "encender", "prenda": "encender", "encendeme": "encender",
+    "prendeme": "encender",
+    "apaga": "apagar", "apagá": "apagar", "apague": "apagar",
+    "apagar": "apagar", "apagala": "apagar", "apagalo": "apagar",
+    "tele": "tv", "television": "tv", "televisor": "tv",
+}
+
+
 def _normalize(text: str) -> str:
     text = (text or "").lower().strip()
     text = "".join(
         ch for ch in unicodedata.normalize("NFKD", text) if not unicodedata.combining(ch)
     )
+    words = re.findall(r"[^\W_]+", text, flags=re.UNICODE)
+    if words:
+        return " ".join(_WORD_SYNONYMS.get(w, w) for w in words)
     return text
 
 

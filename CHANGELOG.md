@@ -10,6 +10,12 @@ A partir de las versiones `v3.5.x`, en la página de **Releases** encontrarás d
 
 ---
 
+## [v0.1.21] - 2026-12-28 (Fix clasificador: sinónimos/conjugaciones ES)
+
+- **TF-IDF con normalización de sinónimos y conjugaciones** (`encender/prender`, `tele/tv/televisión`, `apagar`): corrige que "encendé la tele" diera `None` (0.53) en v0.1.14+. Ahora `encendé la tele` → `turn_on_tv` (0.82), `prendé la tele` → `turn_on_tv`, `prende el aire` → `ac_control`, etc.
+
+---
+
 ## [v0.1.20] - 2026-12-28 (Respaldo CEC movido al plugin del market)
 
 - Se revierte del core el respaldo HDMI-CEC añadido en v0.1.19: la lógica de encendido de TV pertenece al plugin del market, no a Fina.
